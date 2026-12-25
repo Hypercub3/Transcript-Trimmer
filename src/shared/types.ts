@@ -160,6 +160,8 @@ export interface AppSettings {
   apiKeySource: 'stored' | 'env' | 'none';
   ffmpegPath: string | null;
   ffprobePath: string | null;
+  isPortable?: boolean;
+  dataDir?: string;
   customPresets: VadPreset[];
   defaultFillerWords: string[];
   lastModel: string;

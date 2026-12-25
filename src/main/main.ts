@@ -37,6 +37,10 @@ import {
   saveProjectFile,
   setStoredApiKey,
 } from './storage';
+import { configurePortablePaths } from './portable';
+
+// Redirect userData/sessionData/logs into local portable data directory before app is ready
+configurePortablePaths(app);
 
 // Register custom streamable media protocol before app ready
 protocol.registerSchemesAsPrivileged([
@@ -95,6 +99,19 @@ function resolveSileroModelPath(): string {
   );
 }
 
+function resolveVadWorkerPath(): string {
+  const candidate = path.join(__dirname, 'vadWorker.js');
+  // Node worker_threads cannot reliably load native addons (onnxruntime-node) from inside app.asar;
+  // prefer the asarUnpack copy when running from a packaged ASAR archive.
+  if (candidate.includes(`app.asar${path.sep}`) || candidate.includes('app.asar/')) {
+    const unpacked = candidate.replace('app.asar', 'app.asar.unpacked');
+    if (fs.existsSync(unpacked)) {
+      return unpacked;
+    }
+  }
+  return candidate;
+}
+
 function runVadInWorker(
   pcm: Float32Array,
   sampleRate: number,
@@ -102,7 +119,7 @@ function runVadInWorker(
   onProgress: (percent: number) => void
 ): Promise<VadAnalysisData> {
   const modelPath = resolveSileroModelPath();
-  const workerPath = path.join(__dirname, 'vadWorker.js');
+  const workerPath = resolveVadWorkerPath();
 
   return new Promise((resolve, reject) => {
     // Copy into dedicated ArrayBuffer for clean transfer to worker

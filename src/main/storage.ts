@@ -9,6 +9,7 @@ import {
   VadPreset,
 } from '../shared/types';
 import { getFfmpegPath, getFfprobePath } from './ffmpeg';
+import { getPortableState } from './portable';
 
 interface PersistedSettings {
   customPresets: VadPreset[];
@@ -115,11 +116,14 @@ export function setStoredApiKey(apiKey: string): void {
 export function getAppSettings(): AppSettings {
   const persisted = loadPersistedSettings();
   const api = getStoredApiKey();
+  const portable = getPortableState();
   return {
     hasApiKey: Boolean(api.key),
     apiKeySource: api.source,
     ffmpegPath: getFfmpegPath(),
     ffprobePath: getFfprobePath(),
+    isPortable: portable.isPortable,
+    dataDir: portable.dataDir ?? app.getPath('userData'),
     customPresets: persisted.customPresets,
     defaultFillerWords: persisted.defaultFillerWords,
     lastModel: persisted.lastModel,

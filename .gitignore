@@ -9,6 +9,9 @@ out/
 build/
 *.tsbuildinfo
 
+# Bundled FFmpeg binaries for release builds (populated by `npm run prepare:ffmpeg`)
+resources/bin/
+
 # Compiled Windows launcher (rebuild with `npm run build:launcher`)
 Transcript Trimmer.exe
 *.exe

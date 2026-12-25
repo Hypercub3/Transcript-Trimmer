@@ -8,12 +8,14 @@
     "build:electron": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
     "build:launcher": "node scripts/build-launcher.mjs",
+    "prepare:ffmpeg": "node scripts/prepare-ffmpeg.mjs",
     "build": "npm run build:electron && npm run build:renderer",
     "dev": "node scripts/dev.mjs",
     "start": "npm run build && electron .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:win": "node scripts/build-release.mjs",
+    "dist:portable": "node scripts/build-release.mjs --portable-only"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
@@ -36,22 +38,38 @@
   "build": {
     "appId": "com.transcripttrimmer.app",
     "productName": "Transcript Trimmer",
+    "compression": "normal",
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
+      "!dist/**/*.map",
       "dist-electron/**/*",
-      "package.json"
+      "!dist-electron/**/*.map",
+      "package.json",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**/*",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**/*",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**/*"
     ],
     "extraResources": [
       {
         "from": "resources/models",
         "to": "models"
+      },
+      {
+        "from": "resources/bin",
+        "to": "bin"
+      },
+      {
+        "from": "resources/icon.ico",
+        "to": "icon.ico"
       }
     ],
     "asarUnpack": [
-      "node_modules/onnxruntime-node/**/*"
+      "dist-electron/vadWorker.js",
+      "node_modules/onnxruntime-node/**/*",
+      "node_modules/onnxruntime-common/**/*"
     ],
     "win": {
       "icon": "resources/icon.ico",
@@ -68,7 +86,11 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Transcript-Trimmer-${version}-win-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Transcript-Trimmer-${version}-win-${arch}-portable.${ext}"
     }
   }
 }

@@ -4,8 +4,14 @@ Windows desktop application (Electron + React + TypeScript) that uses local **Si
 
 ## Documentation
 
-- **[User Guide](docs/USER_GUIDE.md)** — Setup, VAD & pause-trimming controls, OpenRouter transcription, interactive transcript editing, waveform navigation, `.ttrim` projects, audio/subtitle export, keyboard shortcuts, and troubleshooting.
+### Functional Documentation (Reference & Architecture)
+- **[User Guide](docs/USER_GUIDE.md)** — Setup, UI controls, OpenRouter transcription, interactive transcript editing, waveform navigation, `.ttrim` projects, audio/subtitle export, keyboard shortcuts, and troubleshooting.
 - **[Architecture & Developer Guide](docs/ARCHITECTURE.md)** — Process model, non-destructive timeline engine, Silero VAD v5 ONNX worker, FFmpeg media & export pipelines, OpenRouter chunking/parsing, DPAPI storage & `.ttrim` schema, IPC contract, and build/packaging scripts.
+
+### Educational Guides (`docs/learn/`)
+- **[Personalization & Audio-Tuning Guide](docs/learn/PERSONALIZATION_AND_TUNING.md)** — How and why neural VAD, hysteresis (`Start` vs. `End`), the 4-stage timing pipeline (`Min Silence`, `Min Speech`, `Pre/Post Pad`, `Merge Gap`), crossfades, LUFS loudness normalization, audio formats, custom presets, and filler lists work — plus a *Symptom → Cause → Fix* cheat sheet.
+- **[Transcription Models, Workflows & Privacy](docs/learn/TRANSCRIPTION_AND_WORKFLOWS.md)** — `[Words]` vs. `[Segment-only]` timestamps, choosing OpenRouter STT models, language hints, diarization, silence-boundary chunking, real-world workflow recipes, and local vs. cloud privacy & cost transparency.
+- **[Glossary](docs/learn/GLOSSARY.md)** — Plain-English definitions of audio, VAD, transcription, and security terms (LUFS, hysteresis, ONNX, PCM, crossfade, diarization, DPAPI, SRT/VTT, etc.).
 
 ## Features
 

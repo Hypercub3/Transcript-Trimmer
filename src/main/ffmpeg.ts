@@ -13,6 +13,7 @@ import {
   WaveformData,
 } from '../shared/types';
 import { computeTrimmedDuration, effectiveCrossfadeSec } from '../shared/timelineEngine';
+import { getPortableState } from './portable';
 
 const execFileAsync = promisify(execFile);
 
@@ -26,6 +27,9 @@ function findExecutable(name: 'ffmpeg' | 'ffprobe'): string | null {
   if (process.resourcesPath) {
     candidates.push(path.join(process.resourcesPath, 'bin', exe));
   }
+
+  // Dev / unpackaged local bundled binaries
+  candidates.push(path.join(__dirname, '..', 'resources', 'bin', exe));
 
   const pathEnv = process.env.PATH || '';
   for (const dir of pathEnv.split(path.delimiter)) {
@@ -65,7 +69,11 @@ export function getFfprobePath(): string | null {
 }
 
 export function getCacheDir(): string {
-  const dir = path.join(os.tmpdir(), 'transcript-trimmer-cache');
+  const portable = getPortableState();
+  const dir =
+    portable.isPortable && portable.dataDir
+      ? path.join(portable.dataDir, 'cache')
+      : path.join(os.tmpdir(), 'transcript-trimmer-cache');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

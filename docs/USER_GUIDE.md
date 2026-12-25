@@ -2,6 +2,8 @@
 
 Transcript Trimmer is a Windows desktop application that combines local **Silero VAD v5** neural voice detection with **OpenRouter Speech-to-Text** transcription on a **unified, non-destructive timeline**. You can automatically remove silence and non-speech noise with real-time sliders, transcribe the recording once, cut or restore audio by editing the transcript text, fine-tune cut edges directly on the waveform, and export clean audio alongside re-timed subtitles and transcripts.
 
+> **Looking to learn *why* the settings work?** See the separate educational guides under `docs/learn/`: [Personalization & Audio-Tuning Guide](learn/PERSONALIZATION_AND_TUNING.md), [Transcription Models, Workflows & Privacy](learn/TRANSCRIPTION_AND_WORKFLOWS.md), and the [Glossary](learn/GLOSSARY.md).
+
 ---
 
 ## Table of Contents

@@ -204,6 +204,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div>FFmpeg: {settings.ffmpegPath ?? 'NOT FOUND (install ffmpeg on PATH)'}</div>
               <div>FFprobe: {settings.ffprobePath ?? 'NOT FOUND'}</div>
               <div>VAD Engine: Silero VAD v5 ONNX (local CPU)</div>
+              <div>
+                Storage Mode: {settings.isPortable ? 'Portable (self-contained)' : 'Standard'}
+                {settings.dataDir ? ` — ${settings.dataDir}` : ''}
+              </div>
             </div>
           </div>
         </div>
