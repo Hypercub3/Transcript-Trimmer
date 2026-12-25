@@ -11,16 +11,17 @@ Transcript Trimmer is an **Electron + React + TypeScript** desktop application s
 ```mermaid
 flowchart LR
     subgraph Renderer["Renderer Process (React 19 + Vite)"]
-        App["App.tsx\n(State, Undo/Redo, 60fps RAF Playback)"]
+        App["App.tsx\n(State, Undo/Redo, 60fps RAF Playback, Hotkeys)"]
         Wave["WaveformCanvas.tsx\n(HTML5 Canvas + Minimap)"]
         VADUI["VadControlsPanel.tsx\n(Sliders & Presets)"]
         TransUI["TranscriptWorkspace.tsx\n(Inline / Clean / Diff Views)"]
-        Modals["ExportModal & SettingsModal"]
+        Modals["ExportModal, SettingsModal & ShortcutsModal"]
         AudioEl["HTMLAudioElement"]
     end
 
     subgraph Shared["Shared Pure Logic (src/shared/)"]
         Engine["timelineEngine.ts\n(Intervals, Remapping, SRT/VTT/TXT/JSON)"]
+        Shortcuts["shortcuts.ts\n(Shortcut Registry, Search, Smart Skip Math)"]
         Types["types.ts\n(Models, Presets, Schemas)"]
     end
 
@@ -28,6 +29,7 @@ flowchart LR
 
     subgraph Main["Main Process (Electron / Node 20)"]
         IPC["main.ts\n(IPC Handlers, Menu, Window)"]
+        Portable["portable.ts\n(Portable Mode & Local Data Paths)"]
         Proto["ttrim-media:// Protocol\n(HTTP 206 Byte-Range Stream)"]
         FFmpeg["ffmpeg.ts\n(Probe, Decode, Peaks, Slice, Export)"]
         OR["openrouter.ts\n(Catalog, Chunking, STT Upload, Parse)"]
@@ -35,15 +37,15 @@ flowchart LR
     end
 
     Worker["vadWorker.ts\n(Node Worker Thread + onnxruntime-node\nSilero VAD v5 ONNX)"]
-    Bin["External FFmpeg / FFprobe"]
+    Bin["Bundled / System FFmpeg & FFprobe"]
     API["OpenRouter API\n(/api/v1/audio/transcriptions)"]
 
     App --> Wave & VADUI & TransUI & Modals & AudioEl
-    App --> Engine
+    App --> Engine & Shortcuts
     App <--> Preload
     Preload <--> IPC
     AudioEl -- "ttrim-media://media/<token>" --> Proto
-    IPC --> FFmpeg & OR & Store & Worker
+    IPC --> Portable & FFmpeg & OR & Store & Worker
     IPC --> Engine
     FFmpeg --> Bin
     OR --> API
@@ -58,22 +60,25 @@ flowchart LR
 | --- | --- |
 | `src/shared/types.ts` | Canonical TypeScript interfaces (`VadConfig`, `ManualOverride`, `WordToken`, `TranscriptData`, `VadAnalysisData`, `WaveformData`, `ProjectFileData`, `AppSettings`, etc.), built-in VAD presets, and default filler words. |
 | `src/shared/timelineEngine.ts` | Deterministic, pure-function timeline math shared by both Main (export re-timing) and Renderer (live preview & editing). |
-| `src/main/main.ts` | Electron lifecycle, BrowserWindow setup, native application menu, `ttrim-media://` byte-range protocol handler, worker spawning, startup file opening, and all `ipcMain.handle` endpoints. |
+| `src/shared/shortcuts.ts` | Centralized keyboard shortcut registry (`KEYBOARD_SHORTCUTS`), category/synonym search filtering (`filterShortcuts`), playback rate constants, segment jumping (`findPreviousKeptSegmentTime` / `findNextKeptSegmentTime`), and Preview-Edited-aware skip calculation (`computeSkipTargetTime`). |
+| `src/main/main.ts` | Electron lifecycle, Portable Mode initialization, BrowserWindow setup, native application menu, `ttrim-media://` byte-range protocol handler, worker spawning (including `app.asar.unpacked` resolution), startup file opening, and all `ipcMain.handle` endpoints. |
+| `src/main/portable.ts` | Detects Portable Mode (`PORTABLE_EXECUTABLE_DIR`, sibling `portable.flag`, `--portable`, or `TRANSCRIPT_TRIMMER_PORTABLE=1`) before `app.whenReady()` and redirects `userData`, `sessionData`, `logs`, and FFmpeg temp caches into a local data folder with read-only media fallback. |
 | `src/main/preload.ts` | Context-isolated `contextBridge` exposing typed `window.electronApi` methods and progress/menu event subscriptions. |
 | `src/main/vadWorker.ts` | Dedicated Node `worker_threads` script executing `resources/models/silero_vad.onnx` via `onnxruntime-node` on CPU without blocking the main/UI thread. |
-| `src/main/ffmpeg.ts` | FFmpeg/FFprobe discovery, media probing, playback audio caching, 16 kHz mono Float32 PCM decoding, waveform peak generation, STT audio chunking, and single-pass / batched `filter_complex` audio export. |
+| `src/main/ffmpeg.ts` | FFmpeg/FFprobe discovery (bundled `resources/bin/` first), media probing, playback audio caching, 16 kHz mono Float32 PCM decoding, waveform peak generation, STT audio chunking, and single-pass / batched `filter_complex` audio export. |
 | `src/main/openrouter.ts` | Live STT model catalog fetching & capability inference, VAD-guided silence-boundary chunk planning, multipart/JSON audio upload with fallback, response parsing, and proportional word timing interpolation. |
-| `src/main/storage.ts` | User preferences (`settings.json`), Windows DPAPI-encrypted OpenRouter API key (`secrets.json`), and gzipped `.ttrim` project persistence. |
-| `src/renderer/App.tsx` | Top-level application state, undo/redo history (60 snapshots), debounced VAD slider commits, 60 fps `requestAnimationFrame` skip-cuts playback loop, global keyboard shortcuts, and drag-and-drop handling. |
-| `src/renderer/components/WaveformCanvas.tsx` | Dual HTML5 canvases (main waveform + VAD overlay + threshold lines + draggable edges + Shift-drag selection, and minimap pan bar) plus transport controls. |
+| `src/main/storage.ts` | User preferences (`settings.json`), Windows DPAPI-encrypted OpenRouter API key (`secrets.json`), active portable storage metadata, and gzipped `.ttrim` project persistence. |
+| `src/renderer/App.tsx` | Top-level application state, undo/redo history (60 snapshots), debounced VAD slider commits, 60 fps `requestAnimationFrame` skip-cuts playback loop, full keyboard shortcut dispatch, and drag-and-drop handling. |
+| `src/renderer/components/WaveformCanvas.tsx` | Dual HTML5 canvases (main waveform + VAD overlay + threshold lines + draggable edges + Shift-drag selection, and minimap pan bar) plus transport, zoom, and mute/volume controls. |
 | `src/renderer/components/VadControlsPanel.tsx` | Granular VAD/timing sliders, built-in and custom preset management, transcript word-gap toggle, and live trim metrics. |
-| `src/renderer/components/TranscriptWorkspace.tsx` | OpenRouter STT toolbar, 3 view modes (`inline`, `clean`, `diff`), word drag/Shift selection, search + bulk cut, filler drawer, inline typo editor, and karaoke auto-scroll. |
+| `src/renderer/components/TranscriptWorkspace.tsx` | OpenRouter STT toolbar, 3 view modes (`inline`, `clean`, `diff`) with `Show cuts / Hide cuts` strikethrough toggle, word drag/Shift selection, search + bulk cut, filler drawer, inline typo editor, and karaoke auto-scroll. |
 | `src/renderer/components/ExportModal.tsx` | Audio format/bitrate/crossfade/LUFS controls, re-timed transcript checkboxes, progress bar, and Explorer reveal. |
-| `src/renderer/components/SettingsModal.tsx` | DPAPI API key entry/test, default filler words, Light/Dark theme selector, and FFmpeg/VAD diagnostics. |
+| `src/renderer/components/SettingsModal.tsx` | DPAPI API key entry/test, default filler words, Light/Dark theme selector, active Portable/Standard storage indicator, and FFmpeg/VAD diagnostics. |
+| `src/renderer/components/ShortcutsModal.tsx` | Searchable keyboard shortcuts reference modal (`?` / `Ctrl+/`) grouped by category with live match counts. |
 | `launcher/Launcher.cs` | Lightweight C# WinForms executable (`Transcript Trimmer.exe`) that verifies `node_modules/electron`, auto-builds missing bundles, and forwards drag-and-drop file arguments to Electron. |
-| `scripts/` | Build & dev scripts (`build-electron.mjs`, `build-launcher.mjs`, `dev.mjs`, `generate-icon.ps1`). |
-| `resources/` | Bundled `models/silero_vad.onnx` (~2.2 MB) and multi-size Windows `icon.ico`. |
-| `tests/timelineEngine.test.ts` | Vitest unit tests covering VAD hysteresis, padding/merging, override precedence, word-gap cuts, timeline remapping, SRT/VTT/TXT generation, inline gap chips, and OpenRouter silence-boundary chunk planning. |
+| `scripts/` | Build, FFmpeg staging & release scripts (`build-electron.mjs`, `build-launcher.mjs`, `prepare-ffmpeg.mjs`, `build-release.mjs`, `dev.mjs`, `generate-icon.ps1`). |
+| `resources/` | Bundled `models/silero_vad.onnx` (~2.2 MB), multi-size Windows `icon.ico`, and gitignored `bin/` (`ffmpeg.exe`, `ffprobe.exe`) staged for releases. |
+| `tests/` | Vitest unit test suites: `timelineEngine.test.ts` (VAD, overrides, word-gap cuts, remapping, exports, chunking), `portable.test.ts` (Portable Mode detection & fallback), and `shortcuts.test.ts` (shortcut search filtering, segment jumps, Preview-Edited skip math). |
 
 ---
 
@@ -240,7 +245,7 @@ Additionally, `window.electronApi.getPathForFile(file)` wraps Electron's `webUti
 | `vad:progress` | `{ percent: number, message: string }` | Streaming progress during media import & Silero VAD inference. |
 | `transcribe:progress` | `TranscribeProgress` | Per-chunk progress (`chunking`, `uploading`, `stitching`, `done`). |
 | `export:progress` | `ExportProgress` | Real-time FFmpeg encoding & batch progress. |
-| `menu:action` | `string` | Dispatches native menu commands (`open-media`, `open-project`, `save-project`, `export`, `settings`, `undo`, `redo`, `find`, `view-inline`, `view-clean`, `view-diff`, `toggle-theme`). |
+| `menu:action` | `string` | Dispatches native menu commands (`open-media`, `open-project`, `save-project`, `export`, `settings`, `undo`, `redo`, `find`, `transcribe`, `view-inline`, `view-clean`, `view-diff`, `toggle-theme`, `shortcuts`). |
 | `startup:openFile` | `string` | Opens a media or `.ttrim` file passed via command-line / drag-onto-`.exe`. |
 
 ---
@@ -266,7 +271,9 @@ Additionally, `window.electronApi.getPathForFile(file)` wraps Electron's `webUti
 | `npm run build:renderer` | Builds the React frontend into `dist/` via Vite. |
 | `npm run build` | Runs `build:electron` and `build:renderer`. |
 | `npm run build:launcher` | Runs `scripts/build-launcher.mjs`: generates `resources/icon.ico` if missing (`scripts/generate-icon.ps1`) and compiles `launcher/Launcher.cs` into `Transcript Trimmer.exe` using Windows `.NET Framework csc.exe`. |
+| `npm run prepare:ffmpeg` | Runs `scripts/prepare-ffmpeg.mjs`: stages standalone static Windows x64 `ffmpeg.exe` and `ffprobe.exe` into gitignored `resources/bin/` for offline release packaging. |
 | `npm start` | Runs `npm run build` then launches `electron .`. |
-| `npm test` | Executes the Vitest unit test suite (`tests/timelineEngine.test.ts`). |
+| `npm test` | Executes the Vitest unit test suite (`tests/timelineEngine.test.ts`, `tests/portable.test.ts`, `tests/shortcuts.test.ts`). |
 | `npm run typecheck` | Runs TypeScript type checking (`tsc --noEmit`). |
-| `npm run dist:win` | Builds production bundles and runs `electron-builder --win` to produce x64 **NSIS installer** and **portable `.exe`** packages in `release/` (bundling `resources/models` as `extraResources` and unpacking `onnxruntime-node` from ASAR). |
+| `npm run dist:win` | Runs `scripts/build-release.mjs`: stages static FFmpeg, builds production bundles, runs `electron-builder --win nsis portable --x64` (bundling `resources/models`, `resources/bin`, `icon.ico` as `extraResources`, unpacking `vadWorker.js` + `onnxruntime-node`/`onnxruntime-common` from ASAR, and pruning non-win32/x64 ONNX binaries), assembles the zero-extraction Portable Folder + `.zip` with `portable.flag`, and writes `release/SHA256SUMS.txt`. |
+| `npm run dist:portable` | Runs `scripts/build-release.mjs --portable-only` to generate the single-file portable `.exe`, portable folder/ZIP, and `SHA256SUMS.txt` without the NSIS installer. |

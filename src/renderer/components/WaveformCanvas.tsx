@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Pause,
   Play,
@@ -7,6 +15,7 @@ import {
   Scissors,
   Check,
   Volume2,
+  VolumeX,
   ZoomIn,
   ZoomOut,
   Eye,
@@ -17,11 +26,18 @@ import {
   VadConfig,
   WaveformData,
 } from '@shared/types';
+import { PLAYBACK_RATES } from '@shared/shortcuts';
 import {
   formatClockTime,
   invertIntervals,
   mapOriginalToTrimmedTime,
 } from '@shared/timelineEngine';
+
+export interface WaveformCanvasHandle {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetZoom: () => void;
+}
 
 interface WaveformCanvasProps {
   waveform: WaveformData | null;
@@ -34,12 +50,18 @@ interface WaveformCanvasProps {
   previewEdited: boolean;
   playbackRate: number;
   volume: number;
+  isMuted: boolean;
+  showVadCurve: boolean;
+  rangeSelection: TimeInterval | null;
   onTogglePlay: () => void;
   onSeek: (timeSec: number) => void;
   onSkip: (deltaSec: number) => void;
   onTogglePreviewEdited: (edited: boolean) => void;
   onPlaybackRateChange: (rate: number) => void;
   onVolumeChange: (vol: number) => void;
+  onToggleMute: () => void;
+  onToggleVadCurve: () => void;
+  onRangeSelectionChange: (range: TimeInterval | null) => void;
   onEdgeAdjust: (oldTime: number, newTime: number, side: 'start' | 'end') => void;
   onApplyRangeOverride: (start: number, end: number, action: 'cut' | 'keep') => void;
 }
@@ -66,7 +88,7 @@ function chooseTickStep(visibleSec: number, widthPx: number): number {
   return 3600;
 }
 
-export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
+export const WaveformCanvas = forwardRef<WaveformCanvasHandle, WaveformCanvasProps>(({
   waveform,
   vad,
   vadConfig,
@@ -77,25 +99,29 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   previewEdited,
   playbackRate,
   volume,
+  isMuted,
+  showVadCurve,
+  rangeSelection,
   onTogglePlay,
   onSeek,
   onSkip,
   onTogglePreviewEdited,
   onPlaybackRateChange,
   onVolumeChange,
+  onToggleMute,
+  onToggleVadCurve,
+  onRangeSelectionChange,
   onEdgeAdjust,
   onApplyRangeOverride,
-}) => {
+}, ref) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(0);
-  const [showVadCurve, setShowVadCurve] = useState(true);
   const [hoverEdge, setHoverEdge] = useState<{ segIndex: number; side: 'start' | 'end' } | null>(null);
   const [edgeDrag, setEdgeDrag] = useState<EdgeDragState | null>(null);
-  const [rangeSelection, setRangeSelection] = useState<TimeInterval | null>(null);
   const [isSelectingRange, setIsSelectingRange] = useState(false);
   const rangeAnchorRef = useRef<number>(0);
 
@@ -113,8 +139,43 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   useEffect(() => {
     setZoom(1);
     setViewStart(0);
-    setRangeSelection(null);
-  }, [waveform]);
+    onRangeSelectionChange(null);
+  }, [waveform, onRangeSelectionChange]);
+
+  const applyZoomFactor = useCallback(
+    (factor: number) => {
+      if (duration <= 0) return;
+      const playheadInView =
+        currentTime >= clampedViewStart && currentTime <= clampedViewStart + visibleDuration;
+      const anchorTime = playheadInView
+        ? currentTime
+        : clampedViewStart + visibleDuration / 2;
+      const anchorFrac = (anchorTime - clampedViewStart) / Math.max(0.001, visibleDuration);
+
+      const nextZoom = Math.max(1, Math.min(80, zoom * factor));
+      const nextVis = Math.max(0.5, duration / nextZoom);
+      const nextStart = Math.max(
+        0,
+        Math.min(duration - nextVis, anchorTime - anchorFrac * nextVis)
+      );
+      setZoom(nextZoom);
+      setViewStart(nextStart);
+    },
+    [duration, currentTime, clampedViewStart, visibleDuration, zoom]
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      zoomIn: () => applyZoomFactor(1.5),
+      zoomOut: () => applyZoomFactor(1 / 1.5),
+      resetZoom: () => {
+        setZoom(1);
+        setViewStart(0);
+      },
+    }),
+    [applyZoomFactor]
+  );
 
   // Keep playhead in view during playback when zoomed in
   useEffect(() => {
@@ -504,7 +565,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     if (e.shiftKey) {
       setIsSelectingRange(true);
       rangeAnchorRef.current = t;
-      setRangeSelection({ start: t, end: t });
+      onRangeSelectionChange({ start: t, end: t });
       return;
     }
 
@@ -530,7 +591,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       return;
     }
 
-    setRangeSelection(null);
+    onRangeSelectionChange(null);
     onSeek(t);
   };
 
@@ -548,7 +609,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
 
     if (isSelectingRange) {
       const a = rangeAnchorRef.current;
-      setRangeSelection({ start: Math.min(a, t), end: Math.max(a, t) });
+      onRangeSelectionChange({ start: Math.min(a, t), end: Math.max(a, t) });
       return;
     }
 
@@ -672,7 +733,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
         <div className="transport-group">
           <button
             className="btn btn-icon"
-            title="Back 5 seconds"
+            title="Back 5 seconds (← or J)"
             onClick={() => onSkip(-5)}
           >
             <RotateCcw size={14} />
@@ -681,14 +742,14 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
             className="btn btn-primary"
             style={{ width: 88 }}
             onClick={onTogglePlay}
-            title="Play / Pause (Space)"
+            title="Play / Pause (Space or K)"
           >
             {isPlaying ? <Pause size={14} /> : <Play size={14} />}
             {isPlaying ? 'Pause' : 'Play'}
           </button>
           <button
             className="btn btn-icon"
-            title="Forward 5 seconds"
+            title="Forward 5 seconds (→ or L)"
             onClick={() => onSkip(5)}
           >
             <RotateCw size={14} />
@@ -706,7 +767,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
             </span>
           </div>
 
-          <div className="mode-toggle-pill" title="Switch playback between skipping cuts and full original audio">
+          <div className="mode-toggle-pill" title="Switch playback between skipping cuts and full original audio (P)">
             <button
               className={`mode-toggle-btn ${previewEdited ? 'active' : ''}`}
               onClick={() => onTogglePreviewEdited(true)}
@@ -727,9 +788,10 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
             <>
               <button
                 className="btn btn-danger btn-sm"
+                title="Cut selected waveform range (Delete)"
                 onClick={() => {
                   onApplyRangeOverride(rangeSelection.start, rangeSelection.end, 'cut');
-                  setRangeSelection(null);
+                  onRangeSelectionChange(null);
                 }}
               >
                 <Scissors size={13} />
@@ -737,9 +799,10 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
               </button>
               <button
                 className="btn btn-kept btn-sm"
+                title="Keep / restore selected waveform range (R)"
                 onClick={() => {
                   onApplyRangeOverride(rangeSelection.start, rangeSelection.end, 'keep');
-                  setRangeSelection(null);
+                  onRangeSelectionChange(null);
                 }}
               >
                 <Check size={13} />
@@ -750,8 +813,8 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
 
           <button
             className={`btn btn-sm ${showVadCurve ? 'btn-kept' : ''}`}
-            onClick={() => setShowVadCurve((v) => !v)}
-            title="Toggle Silero VAD speech probability curve overlay"
+            onClick={onToggleVadCurve}
+            title="Toggle Silero VAD speech probability curve overlay (V)"
           >
             <Eye size={13} />
             VAD Curve
@@ -762,32 +825,41 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
             style={{ height: 28, width: 72 }}
             value={playbackRate}
             onChange={(e) => onPlaybackRateChange(Number(e.target.value))}
-            title="Playback speed"
+            title="Playback speed (, / .)"
           >
-            {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5].map((r) => (
+            {PLAYBACK_RATES.map((r) => (
               <option key={r} value={r}>
                 {r}x
               </option>
             ))}
           </select>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, width: 88 }} title="Volume">
-            <Volume2 size={14} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, width: 100 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-sm"
+              style={{ width: 24, height: 24, color: isMuted ? 'var(--cut)' : 'var(--text-secondary)', flexShrink: 0 }}
+              onClick={onToggleMute}
+              title={isMuted ? 'Unmute audio (M)' : 'Mute audio (M)'}
+            >
+              {isMuted || volume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={volume}
+              value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange(Number(e.target.value))}
+              title="Volume (↑ / ↓)"
             />
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <button
               className="btn btn-icon btn-sm"
-              title="Zoom out"
-              onClick={() => setZoom((z) => Math.max(1, z / 1.5))}
+              title="Zoom out (-)"
+              onClick={() => applyZoomFactor(1 / 1.5)}
             >
               <ZoomOut size={13} />
             </button>
@@ -799,12 +871,12 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
               step={0.5}
               value={Math.min(40, zoom)}
               onChange={(e) => setZoom(Number(e.target.value))}
-              title="Waveform zoom"
+              title="Waveform zoom (+ / - / 0 to reset)"
             />
             <button
               className="btn btn-icon btn-sm"
-              title="Zoom in"
-              onClick={() => setZoom((z) => Math.min(80, z * 1.5))}
+              title="Zoom in (+)"
+              onClick={() => applyZoomFactor(1.5)}
             >
               <ZoomIn size={13} />
             </button>
@@ -813,4 +885,6 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       </div>
     </div>
   );
-};
+});
+
+WaveformCanvas.displayName = 'WaveformCanvas';

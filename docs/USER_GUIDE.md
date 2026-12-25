@@ -27,8 +27,8 @@ Transcript Trimmer is a Windows desktop application that combines local **Silero
 
 ### System Requirements
 - **Windows** (64-bit)
-- **FFmpeg** (`ffmpeg.exe` and `ffprobe.exe`) installed and available on your `PATH` (Transcript Trimmer also checks `C:\ProgramData\chocolatey\bin`, `C:\ffmpeg\bin`, `%USERPROFILE%\scoop\shims`, and its bundled `resources\bin` folder).
-- **Node.js 20+** (when running from source or using `Transcript Trimmer.exe` in the project folder).
+- **Packaged Releases (Installer / Portable):** Completely self-contained — **FFmpeg**, **FFprobe**, and **Silero VAD v5** are bundled, with no Node.js or external `PATH` setup required.
+- **Running from Source:** **Node.js 20+** and **FFmpeg** (`ffmpeg.exe` and `ffprobe.exe`) on your `PATH` (Transcript Trimmer also checks its bundled `resources\bin` folder, `C:\ProgramData\chocolatey\bin`, `C:\ffmpeg\bin`, and `%USERPROFILE%\scoop\shims`).
 - **OpenRouter API Key** (required only for speech-to-text transcription; local Silero VAD trimming and waveform editing work completely offline without an API key).
 
 ### Installing Dependencies (Source Checkout)
@@ -49,7 +49,8 @@ You can supply your API key in either of two ways:
 - **From Terminal:**
   - `npm start` — Builds Electron + React bundles and launches the app.
   - `npm run dev` — Starts Vite with hot reload and opens Electron in development mode.
-- **Packaged Installer / Portable Build:** Run `npm run dist:win` to create a standalone NSIS installer and portable `.exe` in `release/`.
+- **Packaged Installer / Portable Builds:** Run `npm run dist:win` to build the standalone NSIS installer, single-file portable `.exe`, zero-extraction portable folder & `.zip`, and `SHA256SUMS.txt` in `release/`.
+- **Portable Mode:** When launched from the single-file portable `.exe`, a folder containing `portable.flag`, or with `--portable`, Transcript Trimmer keeps all settings, logs, and audio caches inside a local data directory next to the executable instead of host `%APPDATA%` / `%TEMP%`. You can inspect the active storage mode and folder path in **Settings (`Ctrl+,`)**.
 
 ---
 
@@ -139,8 +140,8 @@ Once transcribed, the transcript stays continuously synchronized with both audio
 ### Three Switchable Views
 Switch views from the toolbar or the **View** menu:
 - **Inline / Markup (`Ctrl+1`):** Descript-style editing view. Cut words appear struck-through and dimmed in place; non-speech pauses appear as clickable inline chips (e.g., `1.8s cut` or `0.5s kept`).
-- **Clean Edited (`Ctrl+2`):** Displays the surviving words that will appear in your exported audio, with a **Show deletes** toggle in the **Trimmed Result** header to optionally reveal manually deleted words as strikethroughs (without pause chips or VAD-trimmed words).
-- **Side-by-Side (`Ctrl+3`):** Displays the full Original Transcript (with inline markup) on the left and the surviving Trimmed Result on the right (including live word counts and the **Show deletes** strikethrough toggle).
+- **Clean Edited (`Ctrl+2`):** Displays the surviving words that will appear in your exported audio, with a **Show cuts / Hide cuts (`D`)** toggle in the **Trimmed Result** header to show or hide all cut/filtered words (manual deletes, VAD cuts, and waveform cuts) as strikethroughs without pause chips.
+- **Side-by-Side (`Ctrl+3`):** Displays the full Original Transcript (with inline markup) on the left and the surviving Trimmed Result on the right (including live word counts and the **Show cuts / Hide cuts** strikethrough toggle).
 
 ### Selecting, Cutting & Restoring Words
 - **Seek:** Click any word to move the playhead to that word's start timestamp.
@@ -166,7 +167,7 @@ Type any single word or multi-word phrase into **Find in transcript...**. All ma
 - Edited words are preserved in `.ttrim` projects and exported into `.txt`, `.srt`, `.vtt`, and `.json` files.
 
 ### Karaoke Follow-Along & Undo/Redo
-- During playback, the currently spoken word highlights in real time. Toggle **Follow** to enable or disable automatic scrolling.
+- During playback, the currently spoken word highlights in real time and automatically scrolls into view to follow playback.
 - Use **Undo (`Ctrl+Z`)** and **Redo (`Ctrl+Y`)** to step through up to **60** edit snapshots (covering VAD slider changes, manual cuts/keeps, waveform drags, and typo edits).
 
 ---
@@ -190,13 +191,13 @@ The top panel provides a high-DPI interactive waveform synced to the transcript.
 - **Pan:** Scroll horizontally (`Shift+Wheel` / trackpad) or click and drag anywhere on the **minimap bar** directly beneath the waveform.
 
 ### Transport & Playback Modes
-- **Play / Pause (`Space`)** and **Back / Forward 5s** buttons (`ArrowLeft` / `ArrowRight` nudge by ±2s).
+- **Play / Pause (`Space` or `K`)**, **Back / Forward 5s** (`←` / `→` or `J` / `L`), **Jump ±15s** (`Shift+←` / `Shift+→`), **Fine Nudge ±0.5s** (`Alt+←` / `Alt+→`), **Previous / Next Kept Segment** (`[` / `]`), and **Start / End** (`Home` / `End`).
 - **Dual Timecode Display:** Shows both **Orig** (position on the original file) and **Trim** (recalculated timestamp on the trimmed output).
-- **Preview Edited vs. Play Original:**
+- **Preview Edited vs. Play Original (`P`):**
   - **Preview Edited** *(default)* — Skips seamlessly over every cut region in real time so you hear exactly what the exported file will sound like.
   - **Play Original** — Plays the uncut original recording straight through.
-- **Speed Control:** Choose `0.5x`, `0.75x`, `1x`, `1.25x`, `1.5x`, `1.75x`, `2x`, or `2.5x`.
-- **Volume:** Adjust playback volume with the volume slider.
+- **Speed Control (`,` / `.`):** Choose `0.5x`, `0.75x`, `1x`, `1.25x`, `1.5x`, `1.75x`, `2x`, or `2.5x`.
+- **Volume (`↑` / `↓`) & Mute (`M`):** Adjust playback volume or click the speaker icon to mute/unmute.
 
 ---
 
@@ -252,29 +253,67 @@ Open **Settings (`Ctrl+,`)** to configure:
 - **OpenRouter API Key:** View current status (DPAPI-encrypted stored key, `OPENROUTER_API_KEY` env var, or not configured), save/clear your key, or test the connection.
 - **Default Filler Words:** Comma-separated default list used for new projects.
 - **Appearance:** Switch between **Dark Studio** (default) and **Light Theme** (also toggleable via the Sun/Moon icon in the top bar or **View → Toggle Theme**).
-- **System Media Engines:** Displays the detected paths for `FFmpeg`, `FFprobe`, and the local `Silero VAD v5 ONNX` engine for quick diagnostics.
+- **System Media Engines & Storage:** Displays the detected paths for `FFmpeg`, `FFprobe`, the local `Silero VAD v5 ONNX` engine, and the active storage mode (Standard vs. Portable) and data directory path for quick diagnostics.
 
 ---
 
 ## 11. Keyboard Shortcuts & Mouse Gestures
 
+Press **`?`** or **`Ctrl+/`** (or click the **Keyboard** icon in the top bar, or choose **Help → Keyboard Shortcuts...**) at any time to open the **searchable Keyboard Shortcuts reference** inside the app. Type any action, description word, or key name (e.g. `back`, `zoom`, `mute`, `Ctrl+S`, `[`) to filter the list live.
+
 ### Keyboard Shortcuts
 
+#### Navigation (Back & Forward)
 | Shortcut | Action |
 | --- | --- |
-| `Space` | Play / Pause audio (when not typing in an input) |
-| `ArrowLeft` / `ArrowRight` | Seek backward / forward 2 seconds |
-| `Delete` / `Backspace` | Cut currently selected transcript words |
-| `Ctrl+O` | Open Audio / Video file |
-| `Ctrl+Shift+O` | Open saved `.ttrim` project |
-| `Ctrl+S` | Save `.ttrim` project |
-| `Ctrl+E` | Open Export modal |
-| `Ctrl+,` | Open Settings modal |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
+| `←` / `→` or `J` / `L` | Move backward / forward 5 seconds |
+| `Shift+←` / `Shift+→` | Jump backward / forward 15 seconds |
+| `Alt+←` / `Alt+→` | Fine nudge backward / forward 0.5 seconds |
+| `[` / `]` | Jump to previous / next kept speech segment |
+| `Home` / `End` | Jump to start / end of recording |
+
+#### Playback
+| Shortcut | Action |
+| --- | --- |
+| `Space` or `K` | Play / Pause audio |
+| `P` | Toggle **Preview Edited** vs. **Play Original** |
+| `,` / `.` *(or `<` / `>`)* | Decrease / increase playback speed (`0.5x`–`2.5x`) |
+| `M` | Mute / Unmute audio |
+| `↑` / `↓` | Volume up / down (±10%) |
+
+#### Transcript & Editing
+| Shortcut | Action |
+| --- | --- |
+| `Delete` / `Backspace` | Cut selected transcript words or Shift-dragged waveform range |
+| `R` | Restore / Keep selected transcript words or waveform range |
+| `F2` | Edit typo inline on the currently selected word |
+| `Ctrl+Z` | Undo |
+| `Ctrl+Y` or `Ctrl+Shift+Z` | Redo |
 | `Ctrl+F` | Focus transcript search box |
+| `D` | Show / Hide all cut words as strikethroughs (Clean & Side-by-Side views) |
+| `F` | Toggle **Filler Words** drawer |
+| `Esc` | Close open modal, clear selection, blur search, or close Fillers drawer |
+
+#### Waveform & View
+| Shortcut | Action |
+| --- | --- |
+| `+` (`=`) / `-` / `0` | Waveform Zoom In / Zoom Out / Reset Zoom (`1x`) |
+| `V` | Toggle **Silero VAD curve** overlay |
 | `Ctrl+1` | Switch to **Inline / Markup** transcript view |
 | `Ctrl+2` | Switch to **Clean Edited** transcript view |
 | `Ctrl+3` | Switch to **Side-by-Side Diff** transcript view |
+| `Ctrl+Shift+L` | Toggle Light / Dark theme |
+
+#### Files & Workflow
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+O` | Open Audio / Video file |
+| `Ctrl+Shift+O` | Open saved `.ttrim` project |
+| `Ctrl+S` | Save `.ttrim` project |
+| `Ctrl+T` | Start **Transcribe / Re-Transcribe** with OpenRouter |
+| `Ctrl+E` | Open Export modal |
+| `Ctrl+,` | Open Settings modal |
+| `?` or `Ctrl+/` | Open searchable **Keyboard Shortcuts** reference |
 
 ### Mouse Gestures
 

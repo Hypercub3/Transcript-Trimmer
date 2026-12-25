@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import {
   InlineTimelineItem,
-  ManualOverride,
   OpenRouterSttModel,
   TimeInterval,
   TranscribeOptions,
@@ -29,16 +28,17 @@ import {
 } from '@shared/types';
 import {
   buildInlineTimelineItems,
-  computeManuallyDeletedTextIntervals,
   getIntervalCutRatio,
-  getIntervalOverlapRatio,
   normalizeWordForMatch,
 } from '@shared/timelineEngine';
+
+export interface TranscriptWorkspaceHandle {
+  editSelectedWord: () => boolean;
+}
 
 interface TranscriptWorkspaceProps {
   transcript: TranscriptData | null;
   keptIntervals: TimeInterval[];
-  manualOverrides: ManualOverride[];
   duration: number;
   currentTime: number;
   isPlaying: boolean;
@@ -55,7 +55,11 @@ interface TranscriptWorkspaceProps {
   canRedo: boolean;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   selectedWordIds: Set<string>;
+  showFillerDrawer: boolean;
+  showDeletedWords: boolean;
   onSelectWords: (ids: Set<string>) => void;
+  onToggleFillerDrawer: () => void;
+  onToggleShowDeletedWords: () => void;
   onViewModeChange: (mode: TranscriptViewMode) => void;
   onTranscribeOptionsChange: (opts: TranscribeOptions) => void;
   onRefreshModels: () => void;
@@ -86,10 +90,9 @@ const LANGUAGES = [
   { code: 'hi', label: 'Hindi (hi)' },
 ];
 
-export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
+export const TranscriptWorkspace = forwardRef<TranscriptWorkspaceHandle, TranscriptWorkspaceProps>(({
   transcript,
   keptIntervals,
-  manualOverrides,
   duration,
   currentTime,
   isPlaying,
@@ -106,7 +109,11 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
   canRedo,
   searchInputRef,
   selectedWordIds,
+  showFillerDrawer,
+  showDeletedWords,
   onSelectWords,
+  onToggleFillerDrawer,
+  onToggleShowDeletedWords,
   onViewModeChange,
   onTranscribeOptionsChange,
   onRefreshModels,
@@ -120,19 +127,17 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
   onFillerWordsChange,
   onUndo,
   onRedo,
-}) => {
+}, ref) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [showFillerDrawer, setShowFillerDrawer] = useState(false);
   const [highlightFillers, setHighlightFillers] = useState(true);
   const [fillerInputText, setFillerInputText] = useState(fillerWords.join(', '));
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [showDeletedWords, setShowDeletedWords] = useState(false);
   const [editingWordId, setEditingWordId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
 
   const dragAnchorIdxRef = useRef<number | null>(null);
   const isDraggingWordsRef = useRef(false);
   const activeWordElRef = useRef<HTMLSpanElement | null>(null);
+  const activeDiffTrimmedElRef = useRef<HTMLSpanElement | null>(null);
   const lastScrolledWordIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -148,6 +153,21 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
   }, []);
 
   const words = transcript?.words ?? [];
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      editSelectedWord: () => {
+        if (selectedWordIds.size === 0 || words.length === 0) return false;
+        const target = words.find((w) => selectedWordIds.has(w.id));
+        if (!target) return false;
+        setEditingWordId(target.id);
+        setEditingText(target.editedText ?? target.text);
+        return true;
+      },
+    }),
+    [selectedWordIds, words]
+  );
 
   const wordIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -173,31 +193,11 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     [words, wordCutMap]
   );
 
-  const manuallyDeletedIntervals = useMemo(
-    () => computeManuallyDeletedTextIntervals(duration, manualOverrides),
-    [duration, manualOverrides]
-  );
-
-  const manuallyDeletedWordIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (manuallyDeletedIntervals.length === 0) return ids;
-    for (const w of words) {
-      if (
-        wordCutMap.get(w.id) &&
-        getIntervalOverlapRatio(w.start, w.end, manuallyDeletedIntervals) >= 0.5
-      ) {
-        ids.add(w.id);
-      }
-    }
-    return ids;
-  }, [words, wordCutMap, manuallyDeletedIntervals]);
+  const cutWordCount = words.length - survivingWords.length;
 
   const trimmedDisplayWords = useMemo(
-    () =>
-      showDeletedWords
-        ? words.filter((w) => !wordCutMap.get(w.id) || manuallyDeletedWordIds.has(w.id))
-        : survivingWords,
-    [showDeletedWords, words, wordCutMap, manuallyDeletedWordIds, survivingWords]
+    () => (showDeletedWords ? words : survivingWords),
+    [showDeletedWords, words, survivingWords]
   );
 
   // Active word for karaoke follow-along
@@ -220,13 +220,14 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     return null;
   }, [words, currentTime]);
 
-  // Auto-scroll active karaoke word into view during playback
+  // Always follow playback by auto-scrolling the active karaoke word into view
   useEffect(() => {
-    if (!autoScroll || !isPlaying || !activeWordId) return;
+    if (!isPlaying || !activeWordId) return;
     if (lastScrolledWordIdRef.current === activeWordId) return;
     lastScrolledWordIdRef.current = activeWordId;
     activeWordElRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [activeWordId, autoScroll, isPlaying]);
+    activeDiffTrimmedElRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [activeWordId, isPlaying]);
 
   // Filler word matching
   const fillerSet = useMemo(
@@ -333,7 +334,11 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     setEditingWordId(null);
   };
 
-  const renderWordSpan = (word: WordToken, isCut: boolean, attachActiveRef: boolean) => {
+  const renderWordSpan = (
+    word: WordToken,
+    isCut: boolean,
+    activeRef?: React.RefObject<HTMLSpanElement | null>
+  ) => {
     const display = word.editedText ?? word.text;
     const isActive = activeWordId === word.id;
     const isSelected = selectedWordIds.has(word.id);
@@ -374,7 +379,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     return (
       <span
         key={word.id}
-        ref={attachActiveRef && isActive ? activeWordElRef : undefined}
+        ref={activeRef && isActive ? activeRef : undefined}
         className={classes}
         title={
           isCut
@@ -397,7 +402,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     );
   };
 
-  const renderInlineList = (attachActiveRef: boolean) => {
+  const renderInlineList = (activeRef?: React.RefObject<HTMLSpanElement | null>) => {
     let lastSpeaker: string | undefined;
     return inlineItems.map((item) => {
       if (item.type === 'gap') {
@@ -432,17 +437,17 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
               <span className="speaker-break" />
             </>
           )}
-          {renderWordSpan(item.word, item.isCut, attachActiveRef)}
+          {renderWordSpan(item.word, item.isCut, activeRef)}
         </React.Fragment>
       );
     });
   };
 
-  const renderTrimmedList = (attachActiveRef: boolean) => {
+  const renderTrimmedList = (activeRef?: React.RefObject<HTMLSpanElement | null>) => {
     if (trimmedDisplayWords.length === 0) {
       return (
         <div style={{ color: 'var(--text-muted)', padding: '24px 0' }}>
-          All words are currently trimmed. Adjust VAD sliders or restore words in Inline/Diff view.
+          All words are currently trimmed. Adjust VAD sliders, toggle Show cuts, or restore words in Inline/Diff view.
         </div>
       );
     }
@@ -451,7 +456,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     return trimmedDisplayWords.map((word) => {
       const showSpeaker = word.speaker && word.speaker !== lastSpeaker;
       if (word.speaker) lastSpeaker = word.speaker;
-      const isDeleted = showDeletedWords && manuallyDeletedWordIds.has(word.id);
+      const isCut = showDeletedWords && Boolean(wordCutMap.get(word.id));
       return (
         <React.Fragment key={word.id}>
           {showSpeaker && (
@@ -461,7 +466,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
               <span className="speaker-break" />
             </>
           )}
-          {renderWordSpan(word, isDeleted, attachActiveRef)}
+          {renderWordSpan(word, isCut, activeRef)}
         </React.Fragment>
       );
     });
@@ -475,13 +480,13 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
           type="button"
           className={`strikethrough-toggle ${showDeletedWords ? 'active' : ''}`}
           aria-pressed={showDeletedWords}
-          onClick={() => setShowDeletedWords((v) => !v)}
-          title="Toggle showing manually deleted words as strikethroughs"
+          onClick={onToggleShowDeletedWords}
+          title="Show or hide all cut/filtered words (manual deletes, VAD, and waveform cuts) as strikethroughs (D)"
         >
           <Strikethrough size={12} />
-          <span>Show deletes</span>
-          {manuallyDeletedWordIds.size > 0 && (
-            <span className="strikethrough-toggle-count">{manuallyDeletedWordIds.size}</span>
+          <span>{showDeletedWords ? 'Hide cuts' : 'Show cuts'}</span>
+          {cutWordCount > 0 && (
+            <span className="strikethrough-toggle-count">{cutWordCount}</span>
           )}
         </button>
         <span className="badge badge-kept">{survivingWords.length} kept</span>
@@ -579,6 +584,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
               className="btn btn-primary"
               disabled={transcribing}
               onClick={onStartTranscribe}
+              title="Transcribe audio with OpenRouter (Ctrl+T)"
             >
               <Sparkles size={14} />
               {transcribing
@@ -672,7 +678,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
             className="btn btn-icon btn-sm"
             disabled={!canRedo}
             onClick={onRedo}
-            title="Redo (Ctrl+Y)"
+            title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
           >
             <Redo2 size={13} />
           </button>
@@ -701,7 +707,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
                   onKeepWords(selectedWords);
                   onSelectWords(new Set());
                 }}
-                title="Keep / restore selected words in audio"
+                title="Keep / restore selected words in audio (R)"
               >
                 <Check size={12} />
                 Keep Selected
@@ -709,14 +715,14 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
               <button
                 className="btn btn-ghost btn-icon btn-sm"
                 onClick={() => onSelectWords(new Set())}
-                title="Clear selection"
+                title="Clear selection (Esc)"
               >
                 <X size={13} />
               </button>
             </>
           )}
 
-          <div className="search-box">
+          <div className="search-box" title="Find in transcript (Ctrl+F)">
             <Search size={13} style={{ color: 'var(--text-muted)' }} />
             <input
               ref={searchInputRef}
@@ -756,30 +762,12 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
 
           <button
             className={`btn btn-sm ${showFillerDrawer ? 'btn-primary' : ''}`}
-            onClick={() => setShowFillerDrawer((v) => !v)}
-            title="Highlight and remove filler words (um, uh, etc.)"
+            onClick={onToggleFillerDrawer}
+            title="Highlight and remove filler words (F)"
           >
             <Highlighter size={13} />
             Fillers {activeFillerCount > 0 ? `(${activeFillerCount})` : ''}
           </button>
-
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              fontSize: 11.5,
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={autoScroll}
-              onChange={(e) => setAutoScroll(e.target.checked)}
-            />
-            Follow
-          </label>
         </div>
       </div>
 
@@ -852,6 +840,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
               className="btn btn-primary"
               disabled={transcribing}
               onClick={onStartTranscribe}
+              title="Transcribe audio with OpenRouter (Ctrl+T)"
             >
               <Sparkles size={14} />
               Transcribe Audio Now
@@ -859,11 +848,11 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
           )}
         </div>
       ) : viewMode === 'inline' ? (
-        <div className="transcript-content-area">{renderInlineList(true)}</div>
+        <div className="transcript-content-area">{renderInlineList(activeWordElRef)}</div>
       ) : viewMode === 'clean' ? (
         <div className="clean-view-container">
           {renderTrimmedHeader('Trimmed Result')}
-          <div className="transcript-content-area">{renderTrimmedList(true)}</div>
+          <div className="transcript-content-area">{renderTrimmedList(activeWordElRef)}</div>
         </div>
       ) : (
         <div className="diff-container">
@@ -872,14 +861,16 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
               <span>Original Transcript (Full)</span>
               <span className="badge">{words.length} words</span>
             </div>
-            <div className="diff-column-body">{renderInlineList(true)}</div>
+            <div className="diff-column-body">{renderInlineList(activeWordElRef)}</div>
           </div>
           <div className="diff-column">
             {renderTrimmedHeader('Trimmed Result')}
-            <div className="diff-column-body">{renderTrimmedList(false)}</div>
+            <div className="diff-column-body">{renderTrimmedList(activeDiffTrimmedElRef)}</div>
           </div>
         </div>
       )}
     </section>
   );
-};
+});
+
+TranscriptWorkspace.displayName = 'TranscriptWorkspace';

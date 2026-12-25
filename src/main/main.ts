@@ -182,6 +182,7 @@ function buildAppMenu(): void {
         { label: 'Redo', accelerator: 'CmdOrCtrl+Y', click: () => sendMenuAction('redo') },
         { type: 'separator' },
         { label: 'Find in Transcript', accelerator: 'CmdOrCtrl+F', click: () => sendMenuAction('find') },
+        { label: 'Transcribe with OpenRouter', accelerator: 'CmdOrCtrl+T', click: () => sendMenuAction('transcribe') },
       ],
     },
     {
@@ -191,10 +192,16 @@ function buildAppMenu(): void {
         { label: 'Clean Edited View', accelerator: 'CmdOrCtrl+2', click: () => sendMenuAction('view-clean') },
         { label: 'Side-by-Side Diff View', accelerator: 'CmdOrCtrl+3', click: () => sendMenuAction('view-diff') },
         { type: 'separator' },
-        { label: 'Toggle Theme', click: () => sendMenuAction('toggle-theme') },
+        { label: 'Toggle Theme', accelerator: 'CmdOrCtrl+Shift+L', click: () => sendMenuAction('toggle-theme') },
         { type: 'separator' },
         { role: 'reload' },
         { role: 'toggleDevTools' },
+      ],
+    },
+    {
+      label: 'Help',
+      submenu: [
+        { label: 'Keyboard Shortcuts...', accelerator: 'CmdOrCtrl+/', click: () => sendMenuAction('shortcuts') },
       ],
     },
   ];

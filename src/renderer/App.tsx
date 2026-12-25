@@ -3,6 +3,7 @@ import {
   AudioWaveform,
   Download,
   FolderOpen,
+  Keyboard,
   Moon,
   Save,
   Settings,
@@ -20,6 +21,7 @@ import {
   MediaInfo,
   OpenRouterSttModel,
   ProjectFileData,
+  TimeInterval,
   TranscribeOptions,
   TranscribeProgress,
   TranscriptData,
@@ -31,16 +33,23 @@ import {
   WordToken,
 } from '@shared/types';
 import {
+  PLAYBACK_RATES,
+  computeSkipTargetTime,
+  findNextKeptSegmentTime,
+  findPreviousKeptSegmentTime,
+} from '@shared/shortcuts';
+import {
   computeEffectiveKeptIntervals,
   computeTrimmedDuration,
   findNextKeptTime,
   formatClockTime,
 } from '@shared/timelineEngine';
-import { WaveformCanvas } from './components/WaveformCanvas';
+import { WaveformCanvas, WaveformCanvasHandle } from './components/WaveformCanvas';
 import { VadControlsPanel } from './components/VadControlsPanel';
-import { TranscriptWorkspace } from './components/TranscriptWorkspace';
+import { TranscriptWorkspace, TranscriptWorkspaceHandle } from './components/TranscriptWorkspace';
 import { ExportModal } from './components/ExportModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 
 interface EditSnapshot {
   vadConfig: VadConfig;
@@ -100,6 +109,13 @@ export default function App() {
   const [previewEdited, setPreviewEdited] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+
+  // Waveform & transcript view toggles (shared with keyboard shortcuts)
+  const [showVadCurve, setShowVadCurve] = useState(true);
+  const [rangeSelection, setRangeSelection] = useState<TimeInterval | null>(null);
+  const [showFillerDrawer, setShowFillerDrawer] = useState(false);
+  const [showDeletedWords, setShowDeletedWords] = useState(false);
 
   // Progress / modals / UX state
   const [loadingMedia, setLoadingMedia] = useState<{ percent: number; message: string } | null>(null);
@@ -111,10 +127,14 @@ export default function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [shortcutsQuery, setShortcutsQuery] = useState('');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError?: boolean } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const waveformRef = useRef<WaveformCanvasHandle | null>(null);
+  const transcriptRef = useRef<TranscriptWorkspaceHandle | null>(null);
   const vadCommitTimerRef = useRef<number | null>(null);
   const pendingVadStartRef = useRef<VadConfig | null>(null);
 
@@ -290,6 +310,7 @@ export default function App() {
         setUndoStack([]);
         setRedoStack([]);
         setSelectedWordIds(new Set());
+        setRangeSelection(null);
         setProjectPath(null);
         setCurrentTime(0);
         showToast(`Loaded "${res.media.fileName}" — Silero VAD ready.`);
@@ -327,6 +348,7 @@ export default function App() {
         setUndoStack([]);
         setRedoStack([]);
         setSelectedWordIds(new Set());
+        setRangeSelection(null);
         setProjectPath(filePath);
         setCurrentTime(0);
         showToast(`Opened project "${filePath.split(/[\\/]/).pop()}".`);
@@ -562,7 +584,8 @@ export default function App() {
     if (!audio) return;
     audio.playbackRate = playbackRate;
     audio.volume = volume;
-  }, [playbackRate, volume, media]);
+    audio.muted = isMuted;
+  }, [playbackRate, volume, isMuted, media]);
 
   useEffect(() => {
     let rafId = 0;
@@ -629,10 +652,34 @@ export default function App() {
 
   const handleSkip = useCallback(
     (deltaSec: number) => {
-      handleSeek(currentTime + deltaSec);
+      const baseTime = audioRef.current ? audioRef.current.currentTime : currentTime;
+      const target = computeSkipTargetTime(
+        baseTime,
+        deltaSec,
+        duration,
+        keptIntervals,
+        previewEdited,
+        isPlaying
+      );
+      handleSeek(target);
     },
-    [currentTime, handleSeek]
+    [currentTime, duration, keptIntervals, previewEdited, isPlaying, handleSeek]
   );
+
+  const handleVolumeChange = useCallback((vol: number) => {
+    const clamped = Math.max(0, Math.min(1, Math.round(vol * 100) / 100));
+    setVolume(clamped);
+    if (clamped > 0) setIsMuted(false);
+  }, []);
+
+  const handleStepPlaybackRate = useCallback((direction: -1 | 1) => {
+    setPlaybackRate((prev) => {
+      let idx = PLAYBACK_RATES.findIndex((r) => r >= prev - 0.001);
+      if (idx === -1) idx = PLAYBACK_RATES.length - 1;
+      const nextIdx = Math.max(0, Math.min(PLAYBACK_RATES.length - 1, idx + direction));
+      return PLAYBACK_RATES[nextIdx];
+    });
+  }, []);
 
   // Preset save/delete
   const handleSavePreset = useCallback(
@@ -729,6 +776,15 @@ export default function App() {
         case 'find':
           searchInputRef.current?.focus();
           break;
+        case 'transcribe':
+          if (media && !transcribing) {
+            if (!settings.hasApiKey) {
+              setShowSettingsModal(true);
+            } else {
+              handleStartTranscribe();
+            }
+          }
+          break;
         case 'view-inline':
           setViewMode('inline');
           break;
@@ -743,51 +799,318 @@ export default function App() {
           window.electronApi.saveSettings({ theme: nextTheme }).then(setSettings);
           break;
         }
+        case 'shortcuts':
+          setShowShortcutsModal((v) => !v);
+          break;
       }
     });
   }, [
     media,
+    transcribing,
+    settings.hasApiKey,
     settings.theme,
     handleOpenMediaDialog,
     handleOpenProjectDialog,
     handleSaveProject,
+    handleStartTranscribe,
     handleUndo,
     handleRedo,
   ]);
 
   // Global keyboard shortcuts
   useEffect(() => {
+    const isTextEntryElement = (el: HTMLElement | null): boolean => {
+      if (!el) return false;
+      if (el.isContentEditable) return true;
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+      if (el.tagName === 'INPUT') {
+        const inputType = ((el as HTMLInputElement).type || 'text').toLowerCase();
+        return (
+          inputType !== 'checkbox' &&
+          inputType !== 'radio' &&
+          inputType !== 'button' &&
+          inputType !== 'submit' &&
+          inputType !== 'range'
+        );
+      }
+      return false;
+    };
+
+    const isRangeInput = (el: HTMLElement | null): boolean =>
+      Boolean(el && el.tagName === 'INPUT' && (el as HTMLInputElement).type.toLowerCase() === 'range');
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const isTextInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
+      const hasCtrlOrMeta = e.ctrlKey || e.metaKey;
 
-      if (isTextInput) return;
+      // 1. Escape closes modals, blurs search, clears selections, or closes filler drawer
+      if (e.key === 'Escape') {
+        if (showShortcutsModal) {
+          e.preventDefault();
+          setShowShortcutsModal(false);
+          return;
+        }
+        if (showSettingsModal) {
+          e.preventDefault();
+          setShowSettingsModal(false);
+          return;
+        }
+        if (showExportModal) {
+          if (!exporting) {
+            e.preventDefault();
+            setShowExportModal(false);
+          }
+          return;
+        }
+        if (target && target === searchInputRef.current) {
+          e.preventDefault();
+          searchInputRef.current.blur();
+          return;
+        }
+        if (selectedWordIds.size > 0 || rangeSelection) {
+          e.preventDefault();
+          setSelectedWordIds(new Set());
+          setRangeSelection(null);
+          return;
+        }
+        if (showFillerDrawer) {
+          e.preventDefault();
+          setShowFillerDrawer(false);
+          return;
+        }
+        return;
+      }
 
-      if (e.code === 'Space' && media) {
+      // Suppress background shortcuts while any modal is open
+      if (showShortcutsModal || showSettingsModal || showExportModal) {
+        return;
+      }
+
+      const inTextEntry = isTextEntryElement(target);
+
+      // 2. Alternative Redo (Ctrl+Shift+Z)
+      if (hasCtrlOrMeta && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !inTextEntry) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+
+      if (inTextEntry) return;
+
+      // Let focused range sliders keep their native arrow/Home/End nudging
+      if (
+        isRangeInput(target) &&
+        (e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'Home' ||
+          e.key === 'End')
+      ) {
+        return;
+      }
+
+      // 3. Open Keyboard Shortcuts reference (?) — works even before loading media
+      if (!hasCtrlOrMeta && !e.altKey && e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal(true);
+        return;
+      }
+
+      if (!media || hasCtrlOrMeta) return;
+
+      const keyLower = e.key.toLowerCase();
+
+      // Navigation (Back & Forward)
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (e.shiftKey) handleSkip(-15);
+        else if (e.altKey) handleSkip(-0.5);
+        else handleSkip(-5);
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (e.shiftKey) handleSkip(15);
+        else if (e.altKey) handleSkip(0.5);
+        else handleSkip(5);
+        return;
+      }
+
+      if (e.altKey) return;
+
+      if (keyLower === 'j' && !e.shiftKey) {
+        e.preventDefault();
+        handleSkip(-5);
+        return;
+      }
+      if (keyLower === 'k' && !e.shiftKey) {
         e.preventDefault();
         handleTogglePlay();
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedWordIds.size > 0 && effectiveTranscript) {
+        return;
+      }
+      if (keyLower === 'l' && !e.shiftKey) {
         e.preventDefault();
-        const wordsToCut = effectiveTranscript.words.filter((w) => selectedWordIds.has(w.id));
-        handleCutWords(wordsToCut, 'word');
-        setSelectedWordIds(new Set());
-      } else if (e.key === 'ArrowLeft' && media) {
+        handleSkip(5);
+        return;
+      }
+      if (e.key === '[') {
         e.preventDefault();
-        handleSkip(-2);
-      } else if (e.key === 'ArrowRight' && media) {
+        const baseTime = audioRef.current ? audioRef.current.currentTime : currentTime;
+        handleSeek(findPreviousKeptSegmentTime(baseTime, keptIntervals));
+        return;
+      }
+      if (e.key === ']') {
         e.preventDefault();
-        handleSkip(2);
+        const baseTime = audioRef.current ? audioRef.current.currentTime : currentTime;
+        handleSeek(findNextKeptSegmentTime(baseTime, keptIntervals, duration));
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        handleSeek(0);
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        handleSeek(duration);
+        return;
+      }
+
+      // Playback controls
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleTogglePlay();
+        return;
+      }
+      if (keyLower === 'p' && !e.shiftKey) {
+        e.preventDefault();
+        setPreviewEdited((v) => !v);
+        return;
+      }
+      if (e.key === ',' || e.key === '<') {
+        e.preventDefault();
+        handleStepPlaybackRate(-1);
+        return;
+      }
+      if (e.key === '.' || e.key === '>') {
+        e.preventDefault();
+        handleStepPlaybackRate(1);
+        return;
+      }
+      if (keyLower === 'm' && !e.shiftKey) {
+        e.preventDefault();
+        setIsMuted((v) => !v);
+        return;
+      }
+      if (e.key === 'ArrowUp' && !e.shiftKey) {
+        e.preventDefault();
+        handleVolumeChange((isMuted ? 0 : volume) + 0.1);
+        return;
+      }
+      if (e.key === 'ArrowDown' && !e.shiftKey) {
+        e.preventDefault();
+        handleVolumeChange((isMuted ? 0 : volume) - 0.1);
+        return;
+      }
+
+      // Transcript & Waveform Editing
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedWordIds.size > 0 && effectiveTranscript) {
+          e.preventDefault();
+          const wordsToCut = effectiveTranscript.words.filter((w) => selectedWordIds.has(w.id));
+          handleCutWords(wordsToCut, 'word');
+          setSelectedWordIds(new Set());
+          return;
+        }
+        if (rangeSelection && rangeSelection.end - rangeSelection.start > 0.02) {
+          e.preventDefault();
+          handleApplyRangeOverride(rangeSelection.start, rangeSelection.end, 'cut');
+          setRangeSelection(null);
+          return;
+        }
+      }
+      if (keyLower === 'r' && !e.shiftKey) {
+        if (selectedWordIds.size > 0 && effectiveTranscript) {
+          e.preventDefault();
+          const wordsToKeep = effectiveTranscript.words.filter((w) => selectedWordIds.has(w.id));
+          handleKeepWords(wordsToKeep);
+          setSelectedWordIds(new Set());
+          return;
+        }
+        if (rangeSelection && rangeSelection.end - rangeSelection.start > 0.02) {
+          e.preventDefault();
+          handleApplyRangeOverride(rangeSelection.start, rangeSelection.end, 'keep');
+          setRangeSelection(null);
+          return;
+        }
+      }
+      if (e.key === 'F2' && !e.shiftKey) {
+        if (transcriptRef.current?.editSelectedWord()) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (keyLower === 'd' && !e.shiftKey) {
+        e.preventDefault();
+        setShowDeletedWords((v) => !v);
+        return;
+      }
+      if (keyLower === 'f' && !e.shiftKey) {
+        e.preventDefault();
+        setShowFillerDrawer((v) => !v);
+        return;
+      }
+
+      // Waveform & View
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        waveformRef.current?.zoomIn();
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        waveformRef.current?.zoomOut();
+        return;
+      }
+      if (e.key === '0' && !e.shiftKey) {
+        e.preventDefault();
+        waveformRef.current?.resetZoom();
+        return;
+      }
+      if (keyLower === 'v' && !e.shiftKey) {
+        e.preventDefault();
+        setShowVadCurve((v) => !v);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [media, selectedWordIds, effectiveTranscript, handleTogglePlay, handleCutWords, handleSkip]);
+  }, [
+    media,
+    duration,
+    currentTime,
+    keptIntervals,
+    volume,
+    isMuted,
+    selectedWordIds,
+    rangeSelection,
+    effectiveTranscript,
+    showShortcutsModal,
+    showSettingsModal,
+    showExportModal,
+    exporting,
+    showFillerDrawer,
+    handleTogglePlay,
+    handleCutWords,
+    handleKeepWords,
+    handleApplyRangeOverride,
+    handleSkip,
+    handleSeek,
+    handleVolumeChange,
+    handleStepPlaybackRate,
+    handleRedo,
+  ]);
 
   // Window drag & drop (audio/video or .ttrim project)
   const handleDrop = async (e: React.DragEvent) => {
@@ -846,7 +1169,7 @@ export default function App() {
             Open Media
           </button>
 
-          <button className="btn" onClick={handleOpenProjectDialog} title="Open saved .ttrim project">
+          <button className="btn" onClick={handleOpenProjectDialog} title="Open saved .ttrim project (Ctrl+Shift+O)">
             <FolderOpen size={13} />
             Open Project
           </button>
@@ -891,7 +1214,15 @@ export default function App() {
 
           <button
             className="btn btn-icon"
-            title="Toggle Light / Dark theme"
+            title="Keyboard Shortcuts (? or Ctrl+/)"
+            onClick={() => setShowShortcutsModal(true)}
+          >
+            <Keyboard size={14} />
+          </button>
+
+          <button
+            className="btn btn-icon"
+            title="Toggle Light / Dark theme (Ctrl+Shift+L)"
             onClick={async () => {
               const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
               const updated = await window.electronApi.saveSettings({ theme: nextTheme });
@@ -978,6 +1309,7 @@ export default function App() {
       ) : (
         <main className="workspace-body">
           <WaveformCanvas
+            ref={waveformRef}
             waveform={waveform}
             vad={vad}
             vadConfig={vadConfig}
@@ -988,12 +1320,18 @@ export default function App() {
             previewEdited={previewEdited}
             playbackRate={playbackRate}
             volume={volume}
+            isMuted={isMuted}
+            showVadCurve={showVadCurve}
+            rangeSelection={rangeSelection}
             onTogglePlay={handleTogglePlay}
             onSeek={handleSeek}
             onSkip={handleSkip}
             onTogglePreviewEdited={setPreviewEdited}
             onPlaybackRateChange={setPlaybackRate}
-            onVolumeChange={setVolume}
+            onVolumeChange={handleVolumeChange}
+            onToggleMute={() => setIsMuted((v) => !v)}
+            onToggleVadCurve={() => setShowVadCurve((v) => !v)}
+            onRangeSelectionChange={setRangeSelection}
             onEdgeAdjust={handleEdgeAdjust}
             onApplyRangeOverride={handleApplyRangeOverride}
           />
@@ -1014,9 +1352,9 @@ export default function App() {
             />
 
             <TranscriptWorkspace
+              ref={transcriptRef}
               transcript={effectiveTranscript}
               keptIntervals={keptIntervals}
-              manualOverrides={manualOverrides}
               duration={duration}
               currentTime={currentTime}
               isPlaying={isPlaying}
@@ -1033,7 +1371,11 @@ export default function App() {
               canRedo={redoStack.length > 0}
               searchInputRef={searchInputRef}
               selectedWordIds={selectedWordIds}
+              showFillerDrawer={showFillerDrawer}
+              showDeletedWords={showDeletedWords}
               onSelectWords={setSelectedWordIds}
+              onToggleFillerDrawer={() => setShowFillerDrawer((v) => !v)}
+              onToggleShowDeletedWords={() => setShowDeletedWords((v) => !v)}
               onViewModeChange={setViewMode}
               onTranscribeOptionsChange={setTranscribeOptions}
               onRefreshModels={refreshModels}
@@ -1102,6 +1444,15 @@ export default function App() {
               ? { ok: true, message: `Connected! Loaded ${res.models.length} live OpenRouter STT models.` }
               : { ok: false, message: res.warning || 'Could not load live OpenRouter STT catalog.' };
           }}
+        />
+      )}
+
+      {/* Keyboard Shortcuts Modal */}
+      {showShortcutsModal && (
+        <ShortcutsModal
+          query={shortcutsQuery}
+          onQueryChange={setShortcutsQuery}
+          onClose={() => setShowShortcutsModal(false)}
         />
       )}
 
