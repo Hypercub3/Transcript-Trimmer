@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildInlineTimelineItems,
   computeEffectiveKeptIntervals,
+  computeManuallyDeletedTextIntervals,
   computeRetimedWords,
   computeTrimmedDuration,
   computeVadKeptIntervals,
@@ -9,6 +10,7 @@ import {
   generateRetimedSrt,
   generateRetimedTxt,
   generateRetimedVtt,
+  getIntervalOverlapRatio,
   mapOriginalToTrimmedTime,
 } from '../src/shared/timelineEngine';
 import {
@@ -193,6 +195,31 @@ describe('timelineEngine', () => {
     const gaps = items.filter((i) => i.type === 'gap');
     expect(gaps.length).toBeGreaterThanOrEqual(2);
     expect(gaps.some((g) => g.isCut && g.duration > 1.5)).toBe(true);
+  });
+
+  it('tracks manually deleted text intervals separately from VAD/waveform cuts and honors restores', () => {
+    const overrides: ManualOverride[] = [
+      // Manually deleted word
+      { id: 'c1', start: 1.0, end: 1.5, action: 'cut', reason: 'word' },
+      // Manually deleted filler
+      { id: 'c2', start: 2.0, end: 2.4, action: 'cut', reason: 'filler' },
+      // Manually deleted search match
+      { id: 'c3', start: 3.0, end: 3.5, action: 'cut', reason: 'search' },
+      // Waveform cut should NOT count as manually deleted text
+      { id: 'c4', start: 4.0, end: 4.6, action: 'cut', reason: 'waveform' },
+      // Gap cut should NOT count as manually deleted text
+      { id: 'c5', start: 5.0, end: 5.8, action: 'cut', reason: 'gap' },
+      // Restoring the filler word removes it from manually deleted text intervals
+      { id: 'k1', start: 1.98, end: 2.42, action: 'keep', reason: 'word' },
+    ];
+
+    const deleted = computeManuallyDeletedTextIntervals(10, overrides);
+    expect(deleted).toHaveLength(2);
+    expect(getIntervalOverlapRatio(1.05, 1.45, deleted)).toBeCloseTo(1, 3); // word delete
+    expect(getIntervalOverlapRatio(2.05, 2.35, deleted)).toBe(0); // restored filler
+    expect(getIntervalOverlapRatio(3.05, 3.45, deleted)).toBeCloseTo(1, 3); // search delete
+    expect(getIntervalOverlapRatio(4.05, 4.55, deleted)).toBe(0); // waveform cut excluded
+    expect(getIntervalOverlapRatio(5.1, 5.7, deleted)).toBe(0); // gap cut excluded
   });
 
   it('plans smart OpenRouter audio chunks at quietest VAD silence boundaries', () => {

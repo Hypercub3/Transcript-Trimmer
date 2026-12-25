@@ -139,8 +139,8 @@ Once transcribed, the transcript stays continuously synchronized with both audio
 ### Three Switchable Views
 Switch views from the toolbar or the **View** menu:
 - **Inline / Markup (`Ctrl+1`):** Descript-style editing view. Cut words appear struck-through and dimmed in place; non-speech pauses appear as clickable inline chips (e.g., `1.8s cut` or `0.5s kept`).
-- **Clean Edited (`Ctrl+2`):** Displays only the surviving words that will appear in your exported audio.
-- **Side-by-Side (`Ctrl+3`):** Displays the full Original Transcript (with inline markup) on the left and the surviving Trimmed Result on the right, including live word counts.
+- **Clean Edited (`Ctrl+2`):** Displays the surviving words that will appear in your exported audio, with a **Show deletes** toggle in the **Trimmed Result** header to optionally reveal manually deleted words as strikethroughs (without pause chips or VAD-trimmed words).
+- **Side-by-Side (`Ctrl+3`):** Displays the full Original Transcript (with inline markup) on the left and the surviving Trimmed Result on the right (including live word counts and the **Show deletes** strikethrough toggle).
 
 ### Selecting, Cutting & Restoring Words
 - **Seek:** Click any word to move the playhead to that word's start timestamp.

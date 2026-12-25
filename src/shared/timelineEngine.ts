@@ -280,6 +280,30 @@ export function computeEffectiveKeptIntervals(
 }
 
 /**
+ * Compute how much of [start, end] overlaps with `intervals`.
+ * Returns overlapRatio in [0, 1] (0 = no overlap, 1 = fully covered).
+ */
+export function getIntervalOverlapRatio(
+  start: number,
+  end: number,
+  intervals: TimeInterval[]
+): number {
+  const len = end - start;
+  if (len <= EPSILON) return 0;
+
+  let overlap = 0;
+  for (const iv of intervals) {
+    if (iv.end <= start) continue;
+    if (iv.start >= end) break;
+    const os = Math.max(start, iv.start);
+    const oe = Math.min(end, iv.end);
+    if (oe > os) overlap += oe - os;
+  }
+
+  return Math.max(0, Math.min(1, overlap / len));
+}
+
+/**
  * Compute how much of [start, end] is kept vs cut by keptIntervals.
  * Returns cutRatio in [0, 1] (0 = fully kept, 1 = fully cut).
  */
@@ -291,16 +315,32 @@ export function getIntervalCutRatio(
   const len = end - start;
   if (len <= EPSILON) return 0;
 
-  let keptOverlap = 0;
-  for (const iv of keptIntervals) {
-    if (iv.end <= start) continue;
-    if (iv.start >= end) break;
-    const os = Math.max(start, iv.start);
-    const oe = Math.min(end, iv.end);
-    if (oe > os) keptOverlap += oe - os;
+  return Math.max(0, Math.min(1, 1 - getIntervalOverlapRatio(start, end, keptIntervals)));
+}
+
+const TEXT_DELETE_REASONS = new Set<ManualOverride['reason']>(['word', 'search', 'filler']);
+
+/**
+ * Compute intervals corresponding specifically to manually deleted transcript text
+ * (word cuts, search bulk cuts, and filler word cuts), accounting for subsequent
+ * manual Keep overrides that restore previously deleted text.
+ */
+export function computeManuallyDeletedTextIntervals(
+  totalDuration: number,
+  manualOverrides: ManualOverride[]
+): TimeInterval[] {
+  if (totalDuration <= 0 || manualOverrides.length === 0) return [];
+
+  let deleted: TimeInterval[] = [];
+  for (const ov of manualOverrides) {
+    if (ov.action === 'cut' && TEXT_DELETE_REASONS.has(ov.reason)) {
+      deleted = unionInterval(deleted, { start: ov.start, end: ov.end }, totalDuration);
+    } else if (ov.action === 'keep') {
+      deleted = subtractInterval(deleted, { start: ov.start, end: ov.end }, totalDuration);
+    }
   }
 
-  return Math.max(0, Math.min(1, 1 - keptOverlap / len));
+  return normalizeIntervals(deleted, totalDuration, 0.002, 0.01);
 }
 
 /**

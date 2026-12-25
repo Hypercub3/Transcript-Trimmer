@@ -12,11 +12,13 @@ import {
   Scissors,
   Search,
   Sparkles,
+  Strikethrough,
   Undo2,
   X,
 } from 'lucide-react';
 import {
   InlineTimelineItem,
+  ManualOverride,
   OpenRouterSttModel,
   TimeInterval,
   TranscribeOptions,
@@ -27,13 +29,16 @@ import {
 } from '@shared/types';
 import {
   buildInlineTimelineItems,
+  computeManuallyDeletedTextIntervals,
   getIntervalCutRatio,
+  getIntervalOverlapRatio,
   normalizeWordForMatch,
 } from '@shared/timelineEngine';
 
 interface TranscriptWorkspaceProps {
   transcript: TranscriptData | null;
   keptIntervals: TimeInterval[];
+  manualOverrides: ManualOverride[];
   duration: number;
   currentTime: number;
   isPlaying: boolean;
@@ -84,6 +89,7 @@ const LANGUAGES = [
 export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
   transcript,
   keptIntervals,
+  manualOverrides,
   duration,
   currentTime,
   isPlaying,
@@ -120,6 +126,7 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
   const [highlightFillers, setHighlightFillers] = useState(true);
   const [fillerInputText, setFillerInputText] = useState(fillerWords.join(', '));
   const [autoScroll, setAutoScroll] = useState(true);
+  const [showDeletedWords, setShowDeletedWords] = useState(false);
   const [editingWordId, setEditingWordId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
 
@@ -164,6 +171,33 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
   const survivingWords = useMemo(
     () => words.filter((w) => !wordCutMap.get(w.id)),
     [words, wordCutMap]
+  );
+
+  const manuallyDeletedIntervals = useMemo(
+    () => computeManuallyDeletedTextIntervals(duration, manualOverrides),
+    [duration, manualOverrides]
+  );
+
+  const manuallyDeletedWordIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (manuallyDeletedIntervals.length === 0) return ids;
+    for (const w of words) {
+      if (
+        wordCutMap.get(w.id) &&
+        getIntervalOverlapRatio(w.start, w.end, manuallyDeletedIntervals) >= 0.5
+      ) {
+        ids.add(w.id);
+      }
+    }
+    return ids;
+  }, [words, wordCutMap, manuallyDeletedIntervals]);
+
+  const trimmedDisplayWords = useMemo(
+    () =>
+      showDeletedWords
+        ? words.filter((w) => !wordCutMap.get(w.id) || manuallyDeletedWordIds.has(w.id))
+        : survivingWords,
+    [showDeletedWords, words, wordCutMap, manuallyDeletedWordIds, survivingWords]
   );
 
   // Active word for karaoke follow-along
@@ -404,8 +438,8 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     });
   };
 
-  const renderCleanList = (attachActiveRef: boolean) => {
-    if (survivingWords.length === 0) {
+  const renderTrimmedList = (attachActiveRef: boolean) => {
+    if (trimmedDisplayWords.length === 0) {
       return (
         <div style={{ color: 'var(--text-muted)', padding: '24px 0' }}>
           All words are currently trimmed. Adjust VAD sliders or restore words in Inline/Diff view.
@@ -414,9 +448,10 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
     }
 
     let lastSpeaker: string | undefined;
-    return survivingWords.map((word) => {
+    return trimmedDisplayWords.map((word) => {
       const showSpeaker = word.speaker && word.speaker !== lastSpeaker;
       if (word.speaker) lastSpeaker = word.speaker;
+      const isDeleted = showDeletedWords && manuallyDeletedWordIds.has(word.id);
       return (
         <React.Fragment key={word.id}>
           {showSpeaker && (
@@ -426,11 +461,33 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
               <span className="speaker-break" />
             </>
           )}
-          {renderWordSpan(word, false, attachActiveRef)}
+          {renderWordSpan(word, isDeleted, attachActiveRef)}
         </React.Fragment>
       );
     });
   };
+
+  const renderTrimmedHeader = (title: string) => (
+    <div className="diff-column-header">
+      <span>{title}</span>
+      <div className="diff-header-actions">
+        <button
+          type="button"
+          className={`strikethrough-toggle ${showDeletedWords ? 'active' : ''}`}
+          aria-pressed={showDeletedWords}
+          onClick={() => setShowDeletedWords((v) => !v)}
+          title="Toggle showing manually deleted words as strikethroughs"
+        >
+          <Strikethrough size={12} />
+          <span>Show deletes</span>
+          {manuallyDeletedWordIds.size > 0 && (
+            <span className="strikethrough-toggle-count">{manuallyDeletedWordIds.size}</span>
+          )}
+        </button>
+        <span className="badge badge-kept">{survivingWords.length} kept</span>
+      </div>
+    </div>
+  );
 
   return (
     <section className="transcript-pane">
@@ -804,7 +861,10 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
       ) : viewMode === 'inline' ? (
         <div className="transcript-content-area">{renderInlineList(true)}</div>
       ) : viewMode === 'clean' ? (
-        <div className="transcript-content-area">{renderCleanList(true)}</div>
+        <div className="clean-view-container">
+          {renderTrimmedHeader('Trimmed Result')}
+          <div className="transcript-content-area">{renderTrimmedList(true)}</div>
+        </div>
       ) : (
         <div className="diff-container">
           <div className="diff-column">
@@ -815,11 +875,8 @@ export const TranscriptWorkspace: React.FC<TranscriptWorkspaceProps> = ({
             <div className="diff-column-body">{renderInlineList(true)}</div>
           </div>
           <div className="diff-column">
-            <div className="diff-column-header">
-              <span>Trimmed Result</span>
-              <span className="badge badge-kept">{survivingWords.length} kept</span>
-            </div>
-            <div className="diff-column-body">{renderCleanList(false)}</div>
+            {renderTrimmedHeader('Trimmed Result')}
+            <div className="diff-column-body">{renderTrimmedList(false)}</div>
           </div>
         </div>
       )}

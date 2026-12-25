@@ -1016,6 +1016,7 @@ export default function App() {
             <TranscriptWorkspace
               transcript={effectiveTranscript}
               keptIntervals={keptIntervals}
+              manualOverrides={manualOverrides}
               duration={duration}
               currentTime={currentTime}
               isPlaying={isPlaying}

@@ -631,6 +631,13 @@ input[type='range'] {
   user-select: none;
 }
 
+.clean-view-container {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .diff-container {
   flex: 1;
   min-height: 0;
@@ -659,6 +666,55 @@ input[type='range'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.diff-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.strikethrough-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.strikethrough-toggle:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.strikethrough-toggle.active {
+  background: var(--cut-soft);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: var(--cut);
+}
+
+.strikethrough-toggle-count {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.strikethrough-toggle.active .strikethrough-toggle-count {
+  background: rgba(244, 63, 94, 0.22);
+  color: var(--cut);
 }
 
 .diff-column-body {
