@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-electron/
+release/
+out/
+build/
+*.tsbuildinfo
+
+# Compiled Windows launcher (rebuild with `npm run build:launcher`)
+Transcript Trimmer.exe
+*.exe
+*.pdb
+
+# Environment variables & local secrets
+.env
+.env.*
+!.env.example
+secrets.json
+
+# Test & coverage output
+coverage/
+.vitest/
+
+# Logs & caches
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.vite/
+.cache/
+.eslintcache
+
+# Local project & media files
+custom stuff/
+*.ttrim
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+
+# Editor & IDE files
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+._*
