@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { CheckCircle2, KeyRound, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
-import { AppSettings } from '@shared/types';
+import { AppSettings, StartupBehavior } from '@shared/types';
 
 interface SettingsModalProps {
   settings: AppSettings;
   onClose: () => void;
   onSaveApiKey: (apiKey: string) => Promise<void>;
-  onSaveSettings: (patch: { defaultFillerWords?: string[]; theme?: 'dark' | 'light' }) => Promise<void>;
+  onSaveSettings: (patch: {
+    defaultFillerWords?: string[];
+    theme?: 'dark' | 'light';
+    startupBehavior?: StartupBehavior;
+  }) => Promise<void>;
   onTestOpenRouter: () => Promise<{ ok: boolean; message: string }>;
 }
 
@@ -20,6 +24,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [fillerText, setFillerText] = useState(settings.defaultFillerWords.join(', '));
   const [theme, setTheme] = useState<'dark' | 'light'>(settings.theme);
+  const [startupBehavior, setStartupBehavior] = useState<StartupBehavior>(
+    settings.startupBehavior
+  );
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -64,6 +71,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     await onSaveSettings({
       defaultFillerWords: parsedFillers.length > 0 ? parsedFillers : settings.defaultFillerWords,
       theme,
+      startupBehavior,
     });
     onClose();
   };
@@ -171,6 +179,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onChange={(e) => setFillerText(e.target.value)}
               placeholder="um, uh, er, ah, hmm, like"
             />
+          </div>
+
+          <div className="form-field">
+            <label className="form-label">On Startup</label>
+            <select
+              className="select"
+              value={startupBehavior}
+              onChange={(e) => setStartupBehavior(e.target.value as StartupBehavior)}
+            >
+              <option value="restore-prompt">
+                Show "Restore Previous Project" when opening (Default)
+              </option>
+              <option value="clean-canvas">Always start with a clean canvas</option>
+            </select>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+              {startupBehavior === 'restore-prompt'
+                ? 'Shows a prompt on the start screen to restore your last working session when the program opens.'
+                : 'Skips the restore prompt and opens directly to a clean empty canvas.'}
+            </div>
           </div>
 
           <div className="form-field">

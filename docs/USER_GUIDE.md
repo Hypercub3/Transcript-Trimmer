@@ -140,7 +140,7 @@ Once transcribed, the transcript stays continuously synchronized with both audio
 ### Three Switchable Views
 Switch views from the toolbar or the **View** menu:
 - **Inline / Markup (`Ctrl+1`):** Descript-style editing view. Cut words appear struck-through and dimmed in place; non-speech pauses appear as clickable inline chips (e.g., `1.8s cut` or `0.5s kept`).
-- **Clean Edited (`Ctrl+2`):** Displays the surviving words that will appear in your exported audio, with a **Show cuts / Hide cuts (`D`)** toggle in the **Trimmed Result** header to show or hide all cut/filtered words (manual deletes, VAD cuts, and waveform cuts) as strikethroughs without pause chips.
+- **Clean Edited (`Ctrl+2`):** Displays the surviving words that will appear in your exported audio, with a **Show cuts / Hide cuts (`D`)** toggle in the **Trimmed Result** header to show or hide all cut words (manual deletes, VAD cuts, and waveform cuts) and detected filler words without pause chips.
 - **Side-by-Side (`Ctrl+3`):** Displays the full Original Transcript (with inline markup) on the left and the surviving Trimmed Result on the right (including live word counts and the **Show cuts / Hide cuts** strikethrough toggle).
 
 ### Selecting, Cutting & Restoring Words
@@ -290,7 +290,7 @@ Press **`?`** or **`Ctrl+/`** (or click the **Keyboard** icon in the top bar, or
 | `Ctrl+Z` | Undo |
 | `Ctrl+Y` or `Ctrl+Shift+Z` | Redo |
 | `Ctrl+F` | Focus transcript search box |
-| `D` | Show / Hide all cut words as strikethroughs (Clean & Side-by-Side views) |
+| `D` | Show / Hide all cut words and filler words in Clean & Side-by-Side views |
 | `F` | Toggle **Filler Words** drawer |
 | `Esc` | Close open modal, clear selection, blur search, or close Fillers drawer |
 

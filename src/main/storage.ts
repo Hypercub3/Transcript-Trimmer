@@ -5,17 +5,29 @@ import zlib from 'node:zlib';
 import {
   AppSettings,
   DEFAULT_FILLER_WORDS,
+  PreviousSessionData,
+  PreviousSessionSummary,
   ProjectFileData,
+  StartupBehavior,
   VadPreset,
 } from '../shared/types';
 import { getFfmpegPath, getFfprobePath } from './ffmpeg';
 import { getPortableState } from './portable';
+import {
+  clearPreviousSession as clearPreviousSessionInDir,
+  getPreviousSessionSummary as getPreviousSessionSummaryInDir,
+  loadPreviousSession as loadPreviousSessionInDir,
+  normalizeStartupBehavior,
+  savePreviousSession as savePreviousSessionInDir,
+  savePreviousSessionSync as savePreviousSessionSyncInDir,
+} from './sessionStore';
 
 interface PersistedSettings {
   customPresets: VadPreset[];
   defaultFillerWords: string[];
   lastModel: string;
   theme: 'dark' | 'light';
+  startupBehavior: StartupBehavior;
 }
 
 interface PersistedSecrets {
@@ -46,6 +58,7 @@ const DEFAULT_PERSISTED_SETTINGS: PersistedSettings = {
   defaultFillerWords: [...DEFAULT_FILLER_WORDS],
   lastModel: 'openai/whisper-large-v3-turbo',
   theme: 'dark',
+  startupBehavior: 'restore-prompt',
 };
 
 export function loadPersistedSettings(): PersistedSettings {
@@ -61,6 +74,7 @@ export function loadPersistedSettings(): PersistedSettings {
         : [...DEFAULT_FILLER_WORDS],
     lastModel: loaded.lastModel || DEFAULT_PERSISTED_SETTINGS.lastModel,
     theme: loaded.theme === 'light' ? 'light' : 'dark',
+    startupBehavior: normalizeStartupBehavior(loaded.startupBehavior),
   };
 }
 
@@ -128,7 +142,32 @@ export function getAppSettings(): AppSettings {
     defaultFillerWords: persisted.defaultFillerWords,
     lastModel: persisted.lastModel,
     theme: persisted.theme,
+    startupBehavior: persisted.startupBehavior,
   };
+}
+
+export function getPreviousSessionSummary(): PreviousSessionSummary | null {
+  return getPreviousSessionSummaryInDir(app.getPath('userData'));
+}
+
+export async function loadPreviousSession(): Promise<PreviousSessionData | null> {
+  return loadPreviousSessionInDir(app.getPath('userData'));
+}
+
+export async function savePreviousSession(
+  data: PreviousSessionData
+): Promise<PreviousSessionSummary> {
+  return savePreviousSessionInDir(app.getPath('userData'), data);
+}
+
+export function savePreviousSessionSync(
+  data: PreviousSessionData
+): PreviousSessionSummary {
+  return savePreviousSessionSyncInDir(app.getPath('userData'), data);
+}
+
+export async function clearPreviousSession(): Promise<void> {
+  return clearPreviousSessionInDir(app.getPath('userData'));
 }
 
 export async function saveProjectFile(filePath: string, data: ProjectFileData): Promise<void> {

@@ -1,14 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   AudioWaveform,
   Download,
   FolderOpen,
+  History,
   Keyboard,
   Moon,
+  RotateCcw,
   Save,
   Settings,
   Sun,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   AppSettings,
@@ -20,6 +24,8 @@ import {
   ManualOverride,
   MediaInfo,
   OpenRouterSttModel,
+  PreviousSessionData,
+  PreviousSessionSummary,
   ProjectFileData,
   TimeInterval,
   TranscribeOptions,
@@ -63,6 +69,22 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function formatSavedTimestamp(iso: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>({
     hasApiKey: false,
@@ -73,7 +95,12 @@ export default function App() {
     defaultFillerWords: [...DEFAULT_FILLER_WORDS],
     lastModel: 'openai/whisper-large-v3-turbo',
     theme: 'dark',
+    startupBehavior: 'restore-prompt',
   });
+
+  // Startup previous-session prompt state
+  const [previousSession, setPreviousSession] = useState<PreviousSessionSummary | null>(null);
+  const [dismissedRestore, setDismissedRestore] = useState(false);
 
   // Loaded media & cached analyses
   const [media, setMedia] = useState<MediaInfo | null>(null);
@@ -137,6 +164,10 @@ export default function App() {
   const transcriptRef = useRef<TranscriptWorkspaceHandle | null>(null);
   const vadCommitTimerRef = useRef<number | null>(null);
   const pendingVadStartRef = useRef<VadConfig | null>(null);
+  const latestSessionDataRef = useRef<PreviousSessionData | null>(null);
+  const sessionDirtyVersionRef = useRef(0);
+  const sessionSavedVersionRef = useRef(0);
+  const skipNextAutosaveRef = useRef(false);
 
   const showToast = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
@@ -208,12 +239,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    window.electronApi.getSettings().then((s) => {
+    let active = true;
+    Promise.all([
+      window.electronApi.getSettings(),
+      window.electronApi.getPreviousSessionSummary().catch(() => null),
+    ]).then(([s, summary]) => {
+      if (!active) return;
       setSettings(s);
       setFillerWords(s.defaultFillerWords);
       setTranscribeOptions((prev) => ({ ...prev, model: s.lastModel || prev.model }));
+      setPreviousSession(summary);
     });
     refreshModels();
+    return () => {
+      active = false;
+    };
   }, [refreshModels]);
 
   // Subscribe to IPC progress streams
@@ -323,6 +363,32 @@ export default function App() {
     [showToast]
   );
 
+  const applyLoadedProject = useCallback(
+    async (proj: ProjectFileData, loadedProjectPath: string | null) => {
+      const mediaInfo = await window.electronApi.prepareMediaOnly(proj.sourceFilePath);
+      setMedia(mediaInfo);
+      setVadConfig(proj.vadConfig);
+      setManualOverrides(proj.manualOverrides || []);
+      setVad(proj.vadAnalysis);
+      setWaveform(proj.waveform);
+      setTranscript(proj.transcript);
+      const loadedEdits: Record<string, string> = {};
+      for (const w of proj.transcript?.words ?? []) {
+        if (w.editedText) loadedEdits[w.id] = w.editedText;
+      }
+      setWordEdits(loadedEdits);
+      setFillerWords(proj.fillerWords?.length ? proj.fillerWords : settings.defaultFillerWords);
+      if (proj.transcribeOptions) setTranscribeOptions(proj.transcribeOptions);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedWordIds(new Set());
+      setRangeSelection(null);
+      setProjectPath(loadedProjectPath);
+      setCurrentTime(0);
+    },
+    [settings.defaultFillerWords]
+  );
+
   const openProjectFromPath = useCallback(
     async (filePath: string) => {
       setLoadingMedia({ percent: 15, message: 'Loading .ttrim project...' });
@@ -331,26 +397,7 @@ export default function App() {
 
       try {
         const proj = await window.electronApi.loadProject(filePath);
-        const mediaInfo = await window.electronApi.prepareMediaOnly(proj.sourceFilePath);
-        setMedia(mediaInfo);
-        setVadConfig(proj.vadConfig);
-        setManualOverrides(proj.manualOverrides || []);
-        setVad(proj.vadAnalysis);
-        setWaveform(proj.waveform);
-        setTranscript(proj.transcript);
-        const loadedEdits: Record<string, string> = {};
-        for (const w of proj.transcript?.words ?? []) {
-          if (w.editedText) loadedEdits[w.id] = w.editedText;
-        }
-        setWordEdits(loadedEdits);
-        setFillerWords(proj.fillerWords?.length ? proj.fillerWords : settings.defaultFillerWords);
-        if (proj.transcribeOptions) setTranscribeOptions(proj.transcribeOptions);
-        setUndoStack([]);
-        setRedoStack([]);
-        setSelectedWordIds(new Set());
-        setRangeSelection(null);
-        setProjectPath(filePath);
-        setCurrentTime(0);
+        await applyLoadedProject(proj, filePath);
         showToast(`Opened project "${filePath.split(/[\\/]/).pop()}".`);
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err), true);
@@ -358,8 +405,116 @@ export default function App() {
         setLoadingMedia(null);
       }
     },
-    [settings.defaultFillerWords, showToast]
+    [applyLoadedProject, showToast]
   );
+
+  const handleRestorePreviousSession = useCallback(async () => {
+    setLoadingMedia({ percent: 15, message: 'Restoring previous project...' });
+    setIsPlaying(false);
+    if (audioRef.current) audioRef.current.pause();
+
+    try {
+      const session = await window.electronApi.loadPreviousSession();
+      if (!session) {
+        setPreviousSession(null);
+        showToast('No previous project available to restore.', true);
+        return;
+      }
+      skipNextAutosaveRef.current = true;
+      await applyLoadedProject(session.project, session.projectPath);
+      showToast(`Restored previous project "${session.project.sourceFileName}".`);
+    } catch (err) {
+      skipNextAutosaveRef.current = false;
+      showToast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setLoadingMedia(null);
+    }
+  }, [applyLoadedProject, showToast]);
+
+  const handleForgetPreviousSession = useCallback(async () => {
+    await window.electronApi.clearPreviousSession();
+    setPreviousSession(null);
+    setDismissedRestore(true);
+  }, []);
+
+  // Automatically persist the active working session so it can be restored on next launch
+  useEffect(() => {
+    if (!media) {
+      latestSessionDataRef.current = null;
+      return;
+    }
+
+    const sessionData: PreviousSessionData = {
+      version: 1,
+      projectPath,
+      project: {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        sourceFilePath: media.filePath,
+        sourceFileName: media.fileName,
+        vadConfig,
+        manualOverrides,
+        vadAnalysis: vad,
+        waveform,
+        transcript: effectiveTranscript,
+        fillerWords,
+        transcribeOptions,
+      },
+    };
+
+    latestSessionDataRef.current = sessionData;
+
+    if (skipNextAutosaveRef.current) {
+      skipNextAutosaveRef.current = false;
+      return;
+    }
+
+    sessionDirtyVersionRef.current += 1;
+    const targetVersion = sessionDirtyVersionRef.current;
+
+    const timer = window.setTimeout(() => {
+      window.electronApi
+        .savePreviousSession(sessionData)
+        .then((summary) => {
+          sessionSavedVersionRef.current = Math.max(
+            sessionSavedVersionRef.current,
+            targetVersion
+          );
+          setPreviousSession(summary);
+        })
+        .catch(() => {
+          // Ignore transient autosave errors
+        });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    media,
+    projectPath,
+    vadConfig,
+    manualOverrides,
+    vad,
+    waveform,
+    effectiveTranscript,
+    fillerWords,
+    transcribeOptions,
+  ]);
+
+  // Flush any pending unsaved session state right before the window closes
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      if (
+        latestSessionDataRef.current &&
+        sessionDirtyVersionRef.current > sessionSavedVersionRef.current
+      ) {
+        window.electronApi.savePreviousSessionSync(latestSessionDataRef.current);
+        sessionSavedVersionRef.current = sessionDirtyVersionRef.current;
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
 
   const handleOpenMediaDialog = useCallback(async () => {
     const filePath = await window.electronApi.openMediaDialog();
@@ -754,6 +909,9 @@ export default function App() {
         case 'open-project':
           handleOpenProjectDialog();
           break;
+        case 'restore-previous':
+          handleRestorePreviousSession();
+          break;
         case 'save-project':
           handleSaveProject();
           break;
@@ -811,6 +969,7 @@ export default function App() {
     settings.theme,
     handleOpenMediaDialog,
     handleOpenProjectDialog,
+    handleRestorePreviousSession,
     handleSaveProject,
     handleStartTranscribe,
     handleUndo,
@@ -1268,6 +1427,91 @@ export default function App() {
         </div>
       ) : !media ? (
         <div className="empty-stage">
+          {settings.startupBehavior === 'restore-prompt' &&
+            previousSession &&
+            !dismissedRestore && (
+              <div className="restore-card">
+                <div className="restore-card-header">
+                  <div className="restore-card-title">
+                    <History size={16} style={{ color: 'var(--accent)' }} />
+                    <span>Restore Previous Project</span>
+                  </div>
+                  <button
+                    className="btn btn-ghost btn-icon btn-sm"
+                    title="Start with a clean canvas"
+                    onClick={() => setDismissedRestore(true)}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                <div className="restore-card-details">
+                  <div className="restore-card-file" title={previousSession.sourceFilePath}>
+                    <span className="restore-card-filename">
+                      {previousSession.sourceFileName}
+                    </span>
+                    {previousSession.projectPath && (
+                      <span
+                        className="badge badge-accent"
+                        title={previousSession.projectPath}
+                      >
+                        {previousSession.projectPath.split(/[\\/]/).pop()}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="restore-card-meta">
+                    {previousSession.savedAt && (
+                      <span>Last active {formatSavedTimestamp(previousSession.savedAt)}</span>
+                    )}
+                    {previousSession.duration > 0 && (
+                      <span>{formatClockTime(previousSession.duration)}</span>
+                    )}
+                    {previousSession.hasTranscript && (
+                      <span>{previousSession.wordCount.toLocaleString()} words</span>
+                    )}
+                    {previousSession.manualOverrideCount > 0 && (
+                      <span>
+                        {previousSession.manualOverrideCount}{' '}
+                        {previousSession.manualOverrideCount === 1 ? 'edit' : 'edits'}
+                      </span>
+                    )}
+                  </div>
+
+                  {!previousSession.sourceExists && (
+                    <div className="restore-card-warning">
+                      <AlertTriangle size={13} style={{ flexShrink: 0 }} />
+                      <span title={previousSession.sourceFilePath}>
+                        Source file not found at original location.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="restore-card-actions">
+                  <button
+                    className="btn btn-primary"
+                    disabled={!previousSession.sourceExists}
+                    onClick={handleRestorePreviousSession}
+                  >
+                    <RotateCcw size={13} />
+                    Restore Previous Project
+                  </button>
+                  <button className="btn" onClick={() => setDismissedRestore(true)}>
+                    Clean Canvas
+                  </button>
+                  {!previousSession.sourceExists && (
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={handleForgetPreviousSession}
+                    >
+                      Dismiss &amp; Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
           <div className="drop-card" onClick={handleOpenMediaDialog}>
             <div
               className="brand-icon"
@@ -1435,6 +1679,13 @@ export default function App() {
             const updated = await window.electronApi.saveSettings(patch);
             setSettings(updated);
             if (patch.defaultFillerWords) setFillerWords(patch.defaultFillerWords);
+            if (patch.startupBehavior === 'restore-prompt') {
+              setDismissedRestore(false);
+              window.electronApi
+                .getPreviousSessionSummary()
+                .then((summary) => setPreviousSession(summary))
+                .catch(() => {});
+            }
           }}
           onTestOpenRouter={async () => {
             const res = await window.electronApi.listSttModels();

@@ -6,7 +6,10 @@ import {
   ExportResult,
   MediaInfo,
   OpenRouterSttModel,
+  PreviousSessionData,
+  PreviousSessionSummary,
   ProjectFileData,
+  StartupBehavior,
   TimeInterval,
   TranscribeOptions,
   TranscribeProgress,
@@ -42,6 +45,11 @@ export interface ElectronApi {
   saveProject: (filePath: string, data: ProjectFileData) => Promise<void>;
   openProjectDialog: () => Promise<string | null>;
   loadProject: (filePath: string) => Promise<ProjectFileData>;
+  getPreviousSessionSummary: () => Promise<PreviousSessionSummary | null>;
+  loadPreviousSession: () => Promise<PreviousSessionData | null>;
+  savePreviousSession: (data: PreviousSessionData) => Promise<PreviousSessionSummary>;
+  savePreviousSessionSync: (data: PreviousSessionData) => boolean;
+  clearPreviousSession: () => Promise<void>;
   chooseExportPath: (defaultName: string, format: string) => Promise<string | null>;
   runExport: (params: {
     inputPath: string;
@@ -56,6 +64,7 @@ export interface ElectronApi {
     defaultFillerWords?: string[];
     lastModel?: string;
     theme?: 'dark' | 'light';
+    startupBehavior?: StartupBehavior;
   }) => Promise<AppSettings>;
   showInFolder: (filePath: string) => Promise<void>;
   onVadProgress: (cb: (payload: { percent: number; message: string }) => void) => () => void;
@@ -76,6 +85,11 @@ const api: ElectronApi = {
   saveProject: (filePath, data) => ipcRenderer.invoke('project:save', { filePath, data }),
   openProjectDialog: () => ipcRenderer.invoke('project:openDialog'),
   loadProject: (filePath) => ipcRenderer.invoke('project:load', filePath),
+  getPreviousSessionSummary: () => ipcRenderer.invoke('session:getPreviousSummary'),
+  loadPreviousSession: () => ipcRenderer.invoke('session:loadPrevious'),
+  savePreviousSession: (data) => ipcRenderer.invoke('session:savePrevious', data),
+  savePreviousSessionSync: (data) => ipcRenderer.sendSync('session:savePreviousSync', data),
+  clearPreviousSession: () => ipcRenderer.invoke('session:clearPrevious'),
   chooseExportPath: (defaultName, format) =>
     ipcRenderer.invoke('export:choosePath', { defaultName, format }),
   runExport: (params) => ipcRenderer.invoke('export:run', params),

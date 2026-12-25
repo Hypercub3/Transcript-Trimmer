@@ -289,7 +289,15 @@ export function getIntervalOverlapRatio(
   intervals: TimeInterval[]
 ): number {
   const len = end - start;
-  if (len <= EPSILON) return 0;
+  if (len <= EPSILON) {
+    const mid = (start + end) / 2;
+    for (const iv of intervals) {
+      if (mid >= iv.start - EPSILON && mid <= iv.end + EPSILON) {
+        return 1;
+      }
+    }
+    return 0;
+  }
 
   let overlap = 0;
   for (const iv of intervals) {
@@ -312,9 +320,6 @@ export function getIntervalCutRatio(
   end: number,
   keptIntervals: TimeInterval[]
 ): number {
-  const len = end - start;
-  if (len <= EPSILON) return 0;
-
   return Math.max(0, Math.min(1, 1 - getIntervalOverlapRatio(start, end, keptIntervals)));
 }
 

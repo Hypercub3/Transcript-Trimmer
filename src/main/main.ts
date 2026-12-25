@@ -8,6 +8,7 @@ import {
   ExportOptions,
   ExportResult,
   MediaInfo,
+  PreviousSessionData,
   ProjectFileData,
   TimeInterval,
   TranscribeOptions,
@@ -30,10 +31,15 @@ import {
 } from './ffmpeg';
 import { listOpenRouterSttModels, transcribeWithOpenRouter } from './openrouter';
 import {
+  clearPreviousSession,
   getAppSettings,
+  getPreviousSessionSummary,
   getStoredApiKey,
+  loadPreviousSession,
   loadProjectFile,
   savePersistedSettings,
+  savePreviousSession,
+  savePreviousSessionSync,
   saveProjectFile,
   setStoredApiKey,
 } from './storage';
@@ -166,6 +172,7 @@ function buildAppMenu(): void {
       submenu: [
         { label: 'Open Audio / Video...', accelerator: 'CmdOrCtrl+O', click: () => sendMenuAction('open-media') },
         { label: 'Open Project (.ttrim)...', accelerator: 'CmdOrCtrl+Shift+O', click: () => sendMenuAction('open-project') },
+        { label: 'Restore Previous Project', click: () => sendMenuAction('restore-previous') },
         { label: 'Save Project (.ttrim)', accelerator: 'CmdOrCtrl+S', click: () => sendMenuAction('save-project') },
         { type: 'separator' },
         { label: 'Export Trimmed Audio & Transcripts...', accelerator: 'CmdOrCtrl+E', click: () => sendMenuAction('export') },
@@ -437,6 +444,31 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('project:load', async (_evt, filePath: string) => {
     return loadProjectFile(filePath);
+  });
+
+  ipcMain.handle('session:getPreviousSummary', () => {
+    return getPreviousSessionSummary();
+  });
+
+  ipcMain.handle('session:loadPrevious', async () => {
+    return loadPreviousSession();
+  });
+
+  ipcMain.handle('session:savePrevious', async (_evt, data: PreviousSessionData) => {
+    return savePreviousSession(data);
+  });
+
+  ipcMain.on('session:savePreviousSync', (evt, data: PreviousSessionData) => {
+    try {
+      savePreviousSessionSync(data);
+      evt.returnValue = true;
+    } catch {
+      evt.returnValue = false;
+    }
+  });
+
+  ipcMain.handle('session:clearPrevious', async () => {
+    await clearPreviousSession();
   });
 
   ipcMain.handle(

@@ -10,6 +10,7 @@ import {
   generateRetimedSrt,
   generateRetimedTxt,
   generateRetimedVtt,
+  getIntervalCutRatio,
   getIntervalOverlapRatio,
   mapOriginalToTrimmedTime,
 } from '../src/shared/timelineEngine';
@@ -220,6 +221,17 @@ describe('timelineEngine', () => {
     expect(getIntervalOverlapRatio(3.05, 3.45, deleted)).toBeCloseTo(1, 3); // search delete
     expect(getIntervalOverlapRatio(4.05, 4.55, deleted)).toBe(0); // waveform cut excluded
     expect(getIntervalOverlapRatio(5.1, 5.7, deleted)).toBe(0); // gap cut excluded
+  });
+
+  it('marks cut filler words (including zero-duration word timestamps) as cut', () => {
+    const vad = makeVadFromRanges(10, [[1.0, 5.0]]);
+    const overrides: ManualOverride[] = [
+      // Filler cut around a zero-duration word timestamp at 3.0s
+      { id: 'f1', start: 2.985, end: 3.015, action: 'cut', reason: 'filler' },
+    ];
+    const kept = computeEffectiveKeptIntervals(10, vad, DEFAULT_VAD_CONFIG, overrides);
+    expect(getIntervalCutRatio(3.0, 3.0, kept)).toBe(1);
+    expect(getIntervalCutRatio(2.0, 2.0, kept)).toBe(0);
   });
 
   it('plans smart OpenRouter audio chunks at quietest VAD silence boundaries', () => {

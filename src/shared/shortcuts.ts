@@ -224,9 +224,9 @@ export const KEYBOARD_SHORTCUTS: ShortcutDefinition[] = [
     id: 'toggle-show-deletes',
     category: 'Transcript & Editing',
     keys: ['D'],
-    title: 'Show / Hide all cut words (strikethroughs)',
-    description: 'Show or hide all filtered/cut words (manual deletes, VAD, and waveform cuts) as strikethroughs in Clean Edited and Side-by-Side views.',
-    keywords: ['deletes', 'deleted', 'cut', 'cuts', 'filtered', 'strikethrough', 'show', 'hide', 'clean', 'diff'],
+    title: 'Show / Hide cuts & filler words',
+    description: 'Show or hide all cut words (manual deletes, VAD, and waveform cuts) and filler words in Clean Edited and Side-by-Side views.',
+    keywords: ['deletes', 'deleted', 'cut', 'cuts', 'filler', 'fillers', 'filtered', 'strikethrough', 'show', 'hide', 'clean', 'diff'],
   },
   {
     id: 'toggle-fillers',

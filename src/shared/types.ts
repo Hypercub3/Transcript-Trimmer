@@ -155,6 +155,26 @@ export interface ProjectFileData {
   transcribeOptions: TranscribeOptions;
 }
 
+export type StartupBehavior = 'restore-prompt' | 'clean-canvas';
+
+export interface PreviousSessionSummary {
+  savedAt: string;
+  sourceFilePath: string;
+  sourceFileName: string;
+  projectPath: string | null;
+  sourceExists: boolean;
+  hasTranscript: boolean;
+  wordCount: number;
+  manualOverrideCount: number;
+  duration: number;
+}
+
+export interface PreviousSessionData {
+  version: 1;
+  projectPath: string | null;
+  project: ProjectFileData;
+}
+
 export interface AppSettings {
   hasApiKey: boolean;
   apiKeySource: 'stored' | 'env' | 'none';
@@ -166,6 +186,7 @@ export interface AppSettings {
   defaultFillerWords: string[];
   lastModel: string;
   theme: 'dark' | 'light';
+  startupBehavior: StartupBehavior;
 }
 
 export interface TimelineItemWord {

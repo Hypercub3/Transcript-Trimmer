@@ -188,16 +188,47 @@ export const TranscriptWorkspace = forwardRef<TranscriptWorkspaceHandle, Transcr
     return map;
   }, [words, keptIntervals]);
 
+  // Filler word matching
+  const fillerSet = useMemo(
+    () => new Set(fillerWords.map((f) => f.trim().toLowerCase()).filter(Boolean)),
+    [fillerWords]
+  );
+
+  const fillerWordMatches = useMemo(
+    () =>
+      words.filter((w) => {
+        const norm = normalizeWordForMatch(w.editedText ?? w.text);
+        return fillerSet.has(norm);
+      }),
+    [words, fillerSet]
+  );
+
+  const fillerWordIdSet = useMemo(
+    () => new Set(fillerWordMatches.map((w) => w.id)),
+    [fillerWordMatches]
+  );
+
   const survivingWords = useMemo(
     () => words.filter((w) => !wordCutMap.get(w.id)),
     [words, wordCutMap]
   );
 
-  const cutWordCount = words.length - survivingWords.length;
+  const activeFillerCount = useMemo(
+    () => fillerWordMatches.filter((w) => !wordCutMap.get(w.id)).length,
+    [fillerWordMatches, wordCutMap]
+  );
+
+  const hiddenInCleanCount = useMemo(
+    () => words.filter((w) => wordCutMap.get(w.id) || fillerWordIdSet.has(w.id)).length,
+    [words, wordCutMap, fillerWordIdSet]
+  );
 
   const trimmedDisplayWords = useMemo(
-    () => (showDeletedWords ? words : survivingWords),
-    [showDeletedWords, words, survivingWords]
+    () =>
+      showDeletedWords
+        ? words
+        : words.filter((w) => !wordCutMap.get(w.id) && !fillerWordIdSet.has(w.id)),
+    [showDeletedWords, words, wordCutMap, fillerWordIdSet]
   );
 
   // Active word for karaoke follow-along
@@ -228,26 +259,6 @@ export const TranscriptWorkspace = forwardRef<TranscriptWorkspaceHandle, Transcr
     activeWordElRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     activeDiffTrimmedElRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [activeWordId, isPlaying]);
-
-  // Filler word matching
-  const fillerSet = useMemo(
-    () => new Set(fillerWords.map((f) => f.trim().toLowerCase()).filter(Boolean)),
-    [fillerWords]
-  );
-
-  const fillerWordMatches = useMemo(
-    () =>
-      words.filter((w) => {
-        const norm = normalizeWordForMatch(w.editedText ?? w.text);
-        return fillerSet.has(norm);
-      }),
-    [words, fillerSet]
-  );
-
-  const activeFillerCount = useMemo(
-    () => fillerWordMatches.filter((w) => !wordCutMap.get(w.id)).length,
-    [fillerWordMatches, wordCutMap]
-  );
 
   // Search matching (supports single words or multi-word phrases!)
   const searchMatchIds = useMemo(() => {
@@ -481,12 +492,12 @@ export const TranscriptWorkspace = forwardRef<TranscriptWorkspaceHandle, Transcr
           className={`strikethrough-toggle ${showDeletedWords ? 'active' : ''}`}
           aria-pressed={showDeletedWords}
           onClick={onToggleShowDeletedWords}
-          title="Show or hide all cut/filtered words (manual deletes, VAD, and waveform cuts) as strikethroughs (D)"
+          title="Show or hide all cut words (manual deletes, VAD, and waveform cuts) and filler words (D)"
         >
           <Strikethrough size={12} />
           <span>{showDeletedWords ? 'Hide cuts' : 'Show cuts'}</span>
-          {cutWordCount > 0 && (
-            <span className="strikethrough-toggle-count">{cutWordCount}</span>
+          {hiddenInCleanCount > 0 && (
+            <span className="strikethrough-toggle-count">{hiddenInCleanCount}</span>
           )}
         </button>
         <span className="badge badge-kept">{survivingWords.length} kept</span>
